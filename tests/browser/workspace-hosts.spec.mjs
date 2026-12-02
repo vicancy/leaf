@@ -69,7 +69,9 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
   await page.addInitScript(()=>{let receive;window.chrome={webview:{addEventListener:(_,fn)=>receive=fn,postMessage:message=>window.metadataRequest(message).then(value=>receive({data:{id:message.id,ok:true,value}}),error=>receive({data:{id:message.id,ok:false,error:error.message}}))}};});
   await page.goto('https://leaf.test/index.html');await page.locator('#shelf-nav [data-shelf="s"]').click();
   await page.locator('[data-open="open"]').click();
-  try { await expect(page.locator('#reader-title')).toHaveText('Reading'); }
+  // The hosted Windows runner may still be rendering the first page after five seconds.
+  // This checks metadata behavior, not cold-start performance.
+  try { await expect(page.locator('#reader-title')).toHaveText('Reading',{timeout:20_000}); }
   catch(error) {
     console.error('Reader startup:',await page.locator('#toast').textContent(),'Page errors:',errors);
     throw error;

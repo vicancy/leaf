@@ -25,6 +25,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Keep product text and documentation in English
+        run: |
+          $files = git ls-files -- '*.cs' '*.csproj' '*.js' '*.mjs' '*.cjs' '*.html' '*.xaml' '*.md' '*.yml' '*.json' '*.css' '*.sql' |
+            Where-Object { $_ -notlike 'tests/*' -and $_ -notlike 'native/Leaf.Tests/*' -and $_ -notlike 'native/licenses/*' -and $_ -notlike 'src/shared/fonts/*' }
+          $languageMatches = Select-String -LiteralPath $files -Pattern '[\u3400-\u9fff]'
+          if ($languageMatches) { $languageMatches; exit 1 }
       - run: npm ci
       - run: npm test
       - run: npm run test:install

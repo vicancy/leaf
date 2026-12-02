@@ -6,7 +6,7 @@ export const RULE_IDS = [1, 2, 3];
 export function validateSource(value) {
   const url = new URL(value);
   if (!['http:', 'https:', 'file:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error('仅支持网页和本地 PDF 地址');
+    throw new Error('Only web and local PDF URLs without embedded credentials are supported.');
   }
   return url.href;
 }

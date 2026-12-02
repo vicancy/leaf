@@ -6,7 +6,7 @@ const key = 'leaf-web-preview-library-v1';
 const entries = [
   ['quiet', 'The quiet art of reading', 'Leaf reading room', 'Documents/Essays', ['reading-list'], ['Reading', 'Essays'], 'sand', 1, 'sample.pdf'],
   ['attention', 'On paying attention', 'Notes on an ordinary day', 'Documents/Essays', ['reading-list'], ['Essays'], 'clay', 0, 'samples/attention.pdf'],
-  ['margins', 'A life in the margins', 'A small collection of thoughts', 'Documents/Essays', ['inspiration'], ['Notes', '写作'], 'blue', 1, 'samples/margins.pdf'],
+  ['margins', 'A life in the margins', 'A small collection of thoughts', 'Documents/Essays', ['inspiration'], ['Notes', 'Writing'], 'blue', 1, 'samples/margins.pdf'],
   ['walking', 'The shape of a walk', 'Field notes, no. 01', 'Documents/Field notes', ['inspiration'], ['Outdoors'], 'oat', 0, 'samples/walking.pdf'],
   ['systems', 'Small systems, better days', 'A working notebook', 'Documents/Research', ['reference'], ['Research', 'Habits'], 'plum', 0, 'samples/systems.pdf'],
   ['light', 'An afternoon of light', 'Observations from a window', 'Downloads', [], ['Photography'], 'ochre', 0, 'samples/light.pdf'],

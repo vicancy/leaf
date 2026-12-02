@@ -1,12 +1,14 @@
 # Leaf · PDF Reader
 
-Windows 桌面与 Edge / Chrome 扩展共用书库和阅读界面：就地管理标签、虚拟书架和组合筛选。桌面保留 C# / WinUI 宿主、PDFium 与 SQLite，扩展使用 PDF.js。0.3.8 的新建书库默认支持共享 Bookmarks、元数据、阅读位置和 Notes，批注自动入库并自动写回 PDF。扩展需连接已登记的本机后台；独立浏览器模式仍保留自己的数据。已有桌面书库通过显式升级接入，安装、连接和恢复说明见 [native/README.md](native/README.md)。
+A local PDF library and reader for Windows, with an Edge / Chrome extension. Organize documents with tags, virtual shelves, and combined filters without moving the original files. The desktop app uses C# / WinUI, PDFium, and SQLite; the extension uses PDF.js. Both share the reading interface.
 
-一个专注阅读的 Edge / Chrome 扩展。支持连续文字高亮、下划线、鼠标或笔手写、文字便笺、撤销与重做，以及保存标准 PDF 批注。阅读和批注在本地处理，不需要账户。手动打开文件无需网站访问权限；自动打开功能单独授权。
+New desktop libraries share bookmarks, metadata, reading positions, and notes, with annotations saved to the library and written back to PDFs automatically. Connect the extension to the registered desktop service to use the same library, or keep using its standalone browser library. Existing desktop libraries require an explicit upgrade; see the [desktop guide](native/README.md) for installation, connection, and recovery details.
 
-## 安装桌面版和扩展
+Read and annotate locally without an account. Leaf supports continuous highlighting, underlining, mouse or pen drawing, text notes, undo and redo, and standard PDF annotation export. Manually opening a file requires no website permissions; automatic opening is an optional permission.
 
-Windows 10/11 x64，安装 Node.js 22.13 或更新版本与 Git 后运行：
+## Install the desktop app and extension
+
+On Windows 10/11 x64, install Node.js 22.13 or newer and Git, then run:
 
 ```powershell
 npm install -g --install-links github:vicancy/leaf
@@ -14,75 +16,75 @@ leaf
 leaf extension
 ```
 
-安装器从对应版本的 GitHub Release 下载并校验桌面程序和扩展。桌面程序包含 .NET 运行时，无需安装 .NET SDK；WebView2 使用 Windows 的 Evergreen Runtime。等待 Release 的打包流程完成后再安装。
+The installer downloads and verifies the desktop app and extension from the matching GitHub Release. The desktop app includes the .NET runtime, so no .NET SDK is required. It uses the Windows WebView2 Evergreen Runtime. Wait for the release packaging workflow to finish before installing a newly published version.
 
-`leaf extension` 显示本机的完整路径和安装步骤：
+`leaf extension` shows the full paths and installation steps for your machine:
 
-1. 打开 `edge://extensions` 或 `chrome://extensions`，开启 **Developer mode**。
-2. 选择 **Load unpacked**，选中 `%LocalAppData%\Leaf\BrowserExtension`。安装器已解压，不需要选择 ZIP。
-3. 点击 Leaf 扩展图标进入书库。需要共享桌面书库时，先启动一次桌面版，再运行 `leaf extension connect`，然后在扩展 Settings 中选择 **Shared library** 并授权。
+1. Open `edge://extensions` or `chrome://extensions` and enable **Developer mode**.
+2. Choose **Load unpacked** and select `%LocalAppData%\Leaf\BrowserExtension`. The installer has already extracted the files; select the folder, not the ZIP.
+3. Click the Leaf extension icon to open its library. To share the desktop library, open the desktop app once, run `leaf extension connect`, then choose **Shared library** in the extension's Settings and allow the connection.
 
-ZIP 保存在 `%LocalAppData%\Leaf\Leaf-extension.zip`，说明保存在 `%LocalAppData%\Leaf\EXTENSION.txt`。扩展不通过商店分发。受管理的浏览器可能限制开发者扩展；原有从 `dist` 加载的扩展可能有不同 ID，迁移前保留原扩展并处理其中的独立书库数据。
+The ZIP is saved to `%LocalAppData%\Leaf\Leaf-extension.zip`, and the instructions are saved to `%LocalAppData%\Leaf\EXTENSION.txt`. The extension is distributed through GitHub rather than browser stores. Managed browsers may restrict developer extensions. An older extension loaded from `dist` may have a different ID; preserve it and handle any standalone library data before migrating.
 
-没有 Node.js 时，可从 [GitHub Releases](https://github.com/vicancy/leaf/releases) 下载 `Leaf-win-x64.zip`，解压整个目录后运行 `Leaf.exe`。扩展单独下载 `Leaf-extension.zip`，解压到固定目录后按上述方式加载。
+Without Node.js, download `Leaf-win-x64.zip` from [GitHub Releases](https://github.com/vicancy/leaf/releases), extract the entire folder, and run `Leaf.exe`. For the extension, download `Leaf-extension.zip`, extract it to a permanent folder, and load it using the steps above.
 
-## 更新和卸载
+## Update and uninstall
 
-保存阅读与批注，关闭 Leaf 窗口和扩展标签页，然后重新运行安装命令：
+Save your reading and annotation work, close Leaf and its extension tabs, then rerun the installation command:
 
 ```powershell
 npm install -g --install-links github:vicancy/leaf
 leaf --version
 ```
 
-扩展目录和 ID 保持不变。在浏览器扩展页点击 Leaf 的 **Reload**，再打开阅读页面即可。不要删除扩展后重新添加，以免丢失浏览器中的独立书库数据。手动下载 ZIP 的用户也应在原目录更新文件，然后 Reload。
+The extension folder and ID stay the same. Click **Reload** on Leaf in the browser's extensions page, then reopen the reader. Do not remove and reinstall the extension, as that can delete its standalone browser library data. If you download the ZIP manually, update the files in the original folder and click Reload.
 
-如果原来通过 `dotnet tool` 安装 Leaf，先关闭旧版，运行 `dotnet tool uninstall --global Leaf.Reader` 再安装 npm 版，避免两个 `leaf` 命令冲突；书库保留在 `%LocalAppData%\Leaf\Native`。迁移后运行一次 `leaf extension connect`。
+If you previously installed Leaf with `dotnet tool`, close the old app and run `dotnet tool uninstall --global Leaf.Reader` before installing the npm version, so the two `leaf` commands do not conflict. Your library remains in `%LocalAppData%\Leaf\Native`. Run `leaf extension connect` once after migrating.
 
-卸载桌面版前，可用 `leaf extension disconnect` 移除本机连接，再运行 `npm uninstall -g @vicancy/leaf`。卸载保留 PDF、桌面书库和扩展文件；不再使用扩展时，在浏览器扩展页移除。
+Before uninstalling the desktop app, run `leaf extension disconnect` to remove its browser connection, then run `npm uninstall -g @vicancy/leaf`. Uninstalling preserves PDFs, the desktop library, and extension files. Remove the extension from the browser's extensions page when you no longer need it.
 
-## 阅读
+## Reading
 
-高亮和画笔工具会一直保持选中。`H` 高亮、`U` 下划线、`P` 手写、`N` 便笺、`V` / `Esc` 阅读、`F` 专注模式；`Ctrl+S` 保存，`Ctrl+Shift+S` 另存副本，`Ctrl+Z` 撤销。
+The highlighter and pen stay selected between annotations. Shortcuts: `H` highlight, `U` underline, `P` pen, `N` note, `V` / `Esc` select, and `F` focus mode. Use `Ctrl+S` to save, `Ctrl+Shift+S` to save a copy, and `Ctrl+Z` to undo.
 
-## 自动打开 PDF
+## Open PDFs automatically
 
-需要 Edge / Chrome 128 或更新版本。在书库左下角点击 Settings，按需开启网页或本地 PDF。
+Requires Edge / Chrome 128 or newer. Open Settings in the lower-left corner of the library to enable automatic opening of website or local PDFs.
 
-- **网页 PDF**：首次开启会请求网站访问权限，以识别 PDF 响应并读取文档。只接管独立标签页中正常打开的 GET 请求；服务器明确标记为附件下载的文件、网页内嵌文档、POST 生成的 PDF 和 blob 地址不接管。普通网页不会因为链接里出现 `.pdf` 就被接管。
-- **本地 PDF**：还需在扩展详情开启「允许访问文件 URL」。PDF 在 Edge 中打开时会转到 Leaf；不会改变 Windows 的默认应用。
-- **切回 Edge**：自动打开的文档在书库侧栏有 Open in browser，会在新的标签页用浏览器原来的方式打开同一地址，并保留 Leaf 中未保存的批注。若 Edge 设置为始终下载 PDF，此按钮仍遵循该设置。关闭自动打开开关会删除接管规则并撤回相应的网站/文件访问授权。
-- 网站 PDF 会重新请求一次；登录保护、一次性下载链接和特殊访问限制可能导致读取失败。此时可以切回 Edge，或下载后手动打开。
-- 从链接自动打开的本地文件没有原文件写入句柄，首次保存需选择位置；如需直接保存回 OneDrive 原文件，使用「打开 PDF」选取该文件。
+- **Website PDFs:** enabling this requests website access so Leaf can identify PDF responses and read documents. It handles normal GET requests opened in their own tabs. It does not intercept attachment downloads, embedded documents, PDFs generated by POST requests, or blob URLs. A `.pdf` string in an ordinary page's URL does not make that page a PDF.
+- **Local PDFs:** also enable **Allow access to file URLs** in the extension's details. PDFs opened in the browser will open in Leaf; this does not change the Windows default app.
+- **Open in browser:** automatically opened documents have this option in the library sidebar. It opens the same address in a new tab using the browser's normal behavior and preserves unsaved annotations in Leaf. If the browser is set to download PDFs, that setting still applies. Turning automatic opening off removes its redirect rules and revokes the corresponding website or file permissions.
+- Leaf makes another request for website PDFs. Authentication, one-time download links, and other access restrictions may prevent loading. Use Open in browser, or download the file and open it manually.
+- Local files opened from links do not include permission to overwrite the original file. Choose a destination on the first save. To save directly to a file in a folder such as OneDrive, select it using **Open PDF**.
 
-## 与 BOOX 共用文件
+## Use PDFs with BOOX
 
-使用「打开 PDF」选择 OneDrive 等本地同步文件夹中的 PDF，完成批注后保存，并等待云盘同步完成，再在 BOOX 下载或打开新版 PDF。保存包含标准 Highlight、Underline、Ink 和 Text 批注及其外观。
+Use **Open PDF** to select a document in a local synchronized folder such as OneDrive. Save annotations, wait for synchronization to finish, then download or open the updated PDF on your BOOX device. Saved PDFs contain standard Highlight, Underline, Ink, and Text annotations and their appearances.
 
-当前未接入 BOOX 账号，也不自动同步阅读页码。BOOX 的回传方式、批注显示与编辑能力需要按设备和固件验证。避免同时在两台设备上修改同一份文件；检测到本地文件被其他应用改动时，Leaf 会要求另存副本。拖入的文件通常没有原文件写入权限，第一次保存时需要选择位置。
+Leaf does not connect to a BOOX account or synchronize reading positions. Annotation display, editing, and saving back from BOOX need to be verified for each device and firmware version. Avoid editing the same file on two devices at once. If another app changes the local file, Leaf asks you to save a copy. Dragged-in files usually lack permission to overwrite the original; choose a destination when saving for the first time.
 
-## 阅读与批注
+## Reading and annotations
 
-标题、页码和缩放共用一行。批注工具栏提供 Hand、Clarity、高亮、下划线、画笔、Note、颜色和撤销重做，可选择横排、竖排或紧凑布局。Notes 侧栏按需展开。共享书库不默认添加示例文件。
+The document title, page number, and zoom controls share one row. The annotation toolbar includes Hand, Clarity, highlight, underline, pen, Note, colors, undo, and redo, with horizontal, vertical, and compact layouts. The Notes sidebar opens when needed. Shared libraries do not add sample documents by default.
 
-- 默认 `Fit width` 铺满阅读区宽度，`Fit page` 显示完整一页。`Continuous` 支持滚轮连续滚动；`Single page` 在页内滚动，到边缘后用滚轮翻页。也可用顶部页码、左右方向键翻页，或用 Page Up / Page Down 阅读。批注侧栏默认收起，可按需展开。
-- 页面按需渲染，支持缩放、专注模式和本地页码记忆。
-- `Ctrl` + 鼠标滚轮以鼠标位置为中心缩放 PDF，并退出适合宽度模式。手动缩放后会保持比例，直到再次选择 `Fit width` / `Fit page` 或打开另一份 PDF。
-- 在工具栏选择 `Hand`（快捷键 G），按住鼠标左键即可上下、左右拖动页面。松开即停止，Esc / V 切回文字选择；抓手不会添加批注。
-- `Clarity` 默认使用 `Auto · Dark & light`，根据局部背景同时增强深色和浅色笔画，适合同一页混排白底黑字与黑底白字；也可手动选择 `Dark text` 或 `Light text`。`White point` 控制多少灰度归为白色（1–255，调低会提亮更多灰色，其余保留灰阶），`Stroke weight` 调节笔画粗细，`Sharpness` 调节锐化。点击 `Original` 恢复原图，`Reset` 恢复当前 PDF 的默认增强；开关和参数按书库中的每份 PDF 分别记住，切换或重新打开时自动恢复，新文档使用默认值。设置只影响本机阅读显示，不写入 PDF。
-- 文字高亮需要 PDF 自带可选文字；扫描件可用画笔，尚无 OCR。
-- 点击笔记列表图标打开 `Notes`（快捷键 I）。列表支持关键词和当前页筛选，可按页码或时间排序；点击笔记会跳到原文，并在附近打开评论编辑框。
-- 选择文字后点击 `Add note`，或选择 `Note`（快捷键 N）在页面拖出区域，即可添加评论。Enter 换行，Ctrl+Enter 保存并关闭；Esc 放弃尚未保存的输入。区域笔记保存位置，不生成截图。
-- 共享书库中的批注自动保存到 Leaf 并写回 PDF，保存状态和失败重试入口显示在阅读器中。独立浏览器模式保留本机批注草稿，写入 PDF 仍需手动保存。输入未保存时离开页面会提醒。
-- 新增批注、编辑评论和删除批注支持撤销重做；共享笔记发生版本冲突时会保留输入。已有 FreeText 的文字及批注图形暂不支持修改。
-- 旧截图批注继续支持读取、显示和导出，保留图片、中文评论和原有元数据。无法直接转换的旧数据可在 Settings 的导入审核中查看和导出。
-- 加密 PDF 只读。当前没有表单填写、签名和云端同步；共享阅读器支持目录和 PDF 正文搜索。
-- 保存会重写 PDF；不要用这一版修改需要保留数字签名有效性的文档。
-- 深色模式调整阅读器外观，PDF 纸张保持原色。
+- **Fit width** fills the reading area; **Fit page** shows a whole page. **Continuous** scrolls through pages. **Single page** scrolls within a page and turns pages when you reach its edge. You can also use the page number, arrow keys, Page Up, and Page Down. The annotation sidebar starts collapsed.
+- Pages render on demand. Zoom, focus mode, and local reading positions are supported.
+- `Ctrl` + mouse wheel zooms around the pointer and leaves the fit mode. Manual zoom stays in effect until you select Fit width or Fit page, or open another document.
+- Choose **Hand** (`G`) to drag the page with the left mouse button. Release to stop; `Esc` / `V` returns to text selection. The hand tool does not add annotations.
+- **Clarity** defaults to **Auto · Dark & light**, enhancing dark and light strokes according to the local background. You can also select **Dark text** or **Light text**. **White point** controls which gray values become white (1–255); lower values brighten more gray pixels while preserving the remaining gray levels. **Stroke weight** adjusts thickness, and **Sharpness** adjusts sharpening. **Original** restores the unmodified image; **Reset** restores the defaults for the current PDF. Settings are remembered per document and affect only local display, not the PDF file.
+- Highlighting requires selectable text. Scanned pages support pen annotations; OCR is not included.
+- Open **Notes** (`I`) to filter by keyword or current page and sort by page or time. Selecting a note jumps to the passage and opens its comment nearby.
+- Select text and choose **Add note**, or use **Note** (`N`) to drag an area on the page. Enter inserts a line break, `Ctrl+Enter` saves and closes, and `Esc` discards unsaved input. Area notes store a location, not a screenshot.
+- Shared-library annotations are saved automatically to Leaf and written back to the PDF. Save status and retry controls appear in the reader. Standalone browser mode keeps local drafts and requires an explicit save to write annotations into the PDF. Leaf warns before leaving with unsaved input.
+- Adding, editing, and deleting annotations support undo and redo. Conflicting shared-note edits preserve your input. Editing existing FreeText content and annotation shapes is not supported yet.
+- Older screenshot annotations can still be read, displayed, and exported with their images, Chinese comments, and metadata. Data that cannot be converted directly remains available for review and export in Settings.
+- Encrypted PDFs are read-only. Form filling, digital signing, and cloud synchronization are not included. The shared reader supports document outlines and full-text PDF search.
+- Saving rewrites the PDF. Do not use this preview to modify documents whose digital signatures must remain valid.
+- Dark mode changes the reader interface while keeping the PDF's original page colors.
 
-## 开发
+## Development
 
-Node.js 22.13 或更新版本。
+Requires Node.js 22.13 or newer.
 
 ```sh
 npm install
@@ -91,8 +93,8 @@ npm test
 npm run dev
 ```
 
-打开终端输出的本地地址即可预览。扩展安装不需要本地服务。构建会生成示例 PDF，并将所有运行依赖复制到 `dist`，没有远程脚本。
+Open the local address printed in the terminal to preview the app. A standalone extension installation does not require a local service. The build generates sample PDFs and copies all runtime dependencies into `dist`; it loads no remote scripts.
 
-开发时可从浏览器扩展页加载 `dist`。`npm run build -- --release-extension` 生成使用固定扩展 ID 的发布内容。发布数字版本标签（例如 `v0.3.9`）的 GitHub Release 会触发 Windows CI，运行检查并附加桌面 ZIP、扩展 ZIP、本地 .NET 工具源 ZIP 和校验文件。标签、npm 包、扩展和 C# 项目版本必须一致；已发布的附件不覆盖。
+During development, load `dist` from the browser's extensions page. `npm run build -- --release-extension` creates release content with the fixed extension ID. Publishing a GitHub Release with a numeric version tag, such as `v0.3.9`, triggers Windows CI to run checks and attach the desktop ZIP, extension ZIP, local .NET tool source ZIP, and checksum file. The tag, npm package, extension, and C# project versions must match. Published assets are not overwritten.
 
-使用 `npm run test:library -- reader-tools.spec.mjs` 运行阅读与批注的无界面功能测试。旧截图的 PDF 保存恢复兼容检查包含在 `npm test` 中。Windows 使用已安装的 Edge；其他平台先运行 `npx playwright install chromium`。测试使用独立的临时浏览器会话和合成 PDF。
+Run `npm run test:library -- reader-tools.spec.mjs` for headless reading and annotation checks. Compatibility checks for saving and restoring older screenshot annotations are included in `npm test`. Windows tests use the installed Edge browser; on other platforms, install Chromium with `npx playwright install chromium`. Tests use isolated browser sessions and synthetic PDFs.

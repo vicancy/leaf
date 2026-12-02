@@ -43,7 +43,7 @@ async function fixture(version, old = false) {
   for (const [name, source] of [['Leaf-win-x64.zip', app], ['Leaf-extension.zip', extension]]) {
     const archive = path.join(directory, name);
     succeeded(spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-      "$ErrorActionPreference = 'Stop'; Compress-Archive -Path (Join-Path $env:FIXTURE '*') -DestinationPath $env:ARCHIVE"
+      "$ErrorActionPreference = 'Stop'; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive') -Force; Compress-Archive -Path (Join-Path $env:FIXTURE '*') -DestinationPath $env:ARCHIVE"
     ], { env: { ...process.env, FIXTURE: source, ARCHIVE: archive }, encoding: 'utf8', windowsHide: true }));
     archives[name] = { path: archive, digest: `sha256:${createHash('sha256').update(await readFile(archive)).digest('hex')}` };
   }

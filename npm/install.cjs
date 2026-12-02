@@ -42,7 +42,7 @@ async function install() {
       if (asset.digest !== `sha256:${hash.digest('hex')}`) throw new Error(`${name} failed SHA-256 verification. No files were installed.`);
       const destination = path.join(temporary, name === 'Leaf-win-x64.zip' ? 'app' : 'extension');
       execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-        "$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $env:LEAF_ARCHIVE -DestinationPath $env:LEAF_DESTINATION"
+        "$ErrorActionPreference = 'Stop'; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive') -Force; Expand-Archive -LiteralPath $env:LEAF_ARCHIVE -DestinationPath $env:LEAF_DESTINATION"
       ], { env: { ...process.env, LEAF_ARCHIVE: archive, LEAF_DESTINATION: destination }, windowsHide: true, stdio: 'inherit' });
     }
     await access(path.join(temporary, 'app', 'Leaf.exe'));

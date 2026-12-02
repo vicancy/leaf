@@ -42,6 +42,9 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
   };
   const {createCanvas}=await import('@napi-rs/canvas');
   await page.route('https://leaf.test/render/**',route=>route.fulfill({contentType:'image/png',body:createCanvas(400,500).toBuffer('image/png')}));
+  // Exercise metadata edits using the supported Original view. SVG scan enhancement
+  // is a separate rendering concern and is very expensive on CPU-only CI machines.
+  await page.addInitScript(()=>localStorage.setItem('leaf-page-clarity:open',JSON.stringify({enabled:false})));
   await page.exposeBinding('metadataRequest',(_,message)=>{
     const {method,params:p}=message;
     if(method==='library.init')return {library,libraryId:'filtered-reader',capabilities:{sharedBookmarks:true,sharedLibrary:true}};
@@ -69,9 +72,7 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
   await page.addInitScript(()=>{let receive;window.chrome={webview:{addEventListener:(_,fn)=>receive=fn,postMessage:message=>window.metadataRequest(message).then(value=>receive({data:{id:message.id,ok:true,value}}),error=>receive({data:{id:message.id,ok:false,error:error.message}}))}};});
   await page.goto('https://leaf.test/index.html');await page.locator('#shelf-nav [data-shelf="s"]').click();
   await page.locator('[data-open="open"]').click();
-  // The hosted Windows runner may still be rendering the first page after five seconds.
-  // This checks metadata behavior, not cold-start performance.
-  try { await expect(page.locator('#reader-title')).toHaveText('Reading',{timeout:20_000}); }
+  try { await expect(page.locator('#reader-title')).toHaveText('Reading'); }
   catch(error) {
     console.error('Reader startup:',await page.locator('#toast').textContent(),'Page errors:',errors);
     throw error;

@@ -1,0 +1,40 @@
+name: Build and focused checks
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:install
+      - run: npm run build
+      - name: Check PDF identity and filtered reader edits
+        run: npx playwright test --config=playwright.library.config.mjs source-versions.spec.mjs workspace-hosts.spec.mjs --grep "source versions|reopening an unchanged|reader metadata"
+      - run: dotnet build native/Leaf.Tests/Leaf.Tests.csproj -c Release --nologo
+      - name: Check PDF reading and library regressions
+        run: |
+          dotnet run --no-build -c Release --project native/Leaf.Tests/Leaf.Tests.csproj -- --feature chinese
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --no-build -c Release --project native/Leaf.Tests/Leaf.Tests.csproj -- --feature review-regressions
+          exit $LASTEXITCODE

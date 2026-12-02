@@ -1,0 +1,26 @@
+Leaf - Third-party notices
+
+C# / WinUI 3 application. PDFium provides native PDF rendering and annotation support.
+PDFium and its bundled third-party licenses are in licenses/PDFium.
+The .NET runtime and Windows App SDK are redistributed with their respective licenses.
+Microsoft Visual C++ runtime DLLs are redistributed under the Visual Studio distributable-code terms.
+
+NuGet packages used to build this application:
+- PdfLexer 1.0.0: MIT, licenses/PdfLexer/LICENSE (page object metadata only)
+- DotNext 4.10.0 and DotNext.Unsafe 4.10.0: MIT, licenses/DotNext/LICENSE
+- Microsoft.IO.RecyclableMemoryStream 2.3.1: MIT, licenses/RecyclableMemoryStream/LICENSE
+- Microsoft.WindowsAppSDK.DWrite 1.8.25122902: license.txt
+- Microsoft.WindowsAppSDK.WinUI 1.8.260803003: license.txt
+- bblanchon.PDFium.Win32 160.0.8165: Apache-2.0
+- Microsoft.Data.Sqlite 10.0.15: MIT
+- Microsoft.Data.Sqlite.Core 10.0.15: MIT
+- Microsoft.Web.WebView2 1.0.3179.45: LICENSE.txt
+- Microsoft.Windows.SDK.BuildTools 10.0.26100.4654: See package terms
+- Microsoft.Windows.SDK.BuildTools.MSIX 1.7.20250829.1: sdk_license.txt
+- Microsoft.WindowsAppSDK.Base 1.8.251216001: license.txt
+- Microsoft.WindowsAppSDK.Foundation 1.8.260803002: license.txt
+- Microsoft.WindowsAppSDK.InteractiveExperiences 1.8.260708001: license.txt
+- SQLitePCLRaw.bundle_e_sqlite3 2.1.13: Apache-2.0
+- SQLitePCLRaw.core 2.1.13: Apache-2.0
+- SQLitePCLRaw.lib.e_sqlite3 2.1.13: Apache-2.0
+- SQLitePCLRaw.provider.e_sqlite3 2.1.13: Apache-2.0

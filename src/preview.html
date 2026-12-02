@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Leaf · Your reading space</title>
+  <link rel="icon" href="shared/leaf.svg?v=kindle-study-1" type="image/svg+xml">
+  <link rel="preload" href="shared/fonts/Lato-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="vendor/pdf_viewer.css">
+  <link rel="stylesheet" href="shared/leaf.css?v=lato-1">
+  <link rel="stylesheet" href="shared/workspace.css?v=inline-1">
+  <link rel="stylesheet" href="shared/library-controls.css?v=inline-1">
+  <script type="module" src="preview/main.js?v=inline-1"></script>
+</head>
+<body>
+  <a class="skip-link" href="#library-content">Skip to library</a>
+  <div id="app"></div>
+  <input id="file-picker" type="file" accept="application/pdf,.pdf" hidden>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="password-dialog" aria-labelledby="password-heading"></dialog>
+  <noscript>Enable JavaScript to use the Leaf preview.</noscript>
+</body>
+</html>

@@ -1,0 +1,82 @@
+name: Publish Windows and extension release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: checks
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check release versions
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
+            throw 'Use a numeric release tag such as v0.3.9. Mark preview releases as prereleases on GitHub.'
+          }
+          $version = $Matches.version
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $extension = Get-Content src/manifest.json -Raw | ConvertFrom-Json
+          if ($package.version -ne $version -or $extension.version -ne $version) { throw 'Package, extension and release versions must match.' }
+          foreach ($project in @('native/Leaf.App/Leaf.App.csproj', 'native/Leaf.Tool/Leaf.Tool.csproj')) {
+            [xml]$xml = Get-Content $project -Raw
+            if ($xml.Project.PropertyGroup.Version -ne $version) { throw "Version mismatch in $project" }
+          }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+      - run: npm ci
+      - name: Package native app and local tool source
+        run: dotnet pack native/Leaf.Tool/Leaf.Tool.csproj -c Release -o artifacts/tools "-p:PublishDir=$pwd/artifacts/tool/"
+      - name: Package desktop and extension downloads
+        run: |
+          Compress-Archive -Path artifacts/tool/app/* -DestinationPath artifacts/Leaf-win-x64.zip
+          npm run build -- --release-extension
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist/* -DestinationPath artifacts/Leaf-extension.zip
+          Compress-Archive -Path artifacts/tools/* -DestinationPath artifacts/Leaf-dotnet-tools.zip
+          Get-ChildItem artifacts/*.zip | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+      - name: Upload release downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$env:RELEASE_TAG" artifacts/Leaf-win-x64.zip artifacts/Leaf-extension.zip artifacts/Leaf-dotnet-tools.zip artifacts/SHA256SUMS.txt --repo "$env:GITHUB_REPOSITORY"
+      - name: Verify the published npm installation
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'leaf-release-data'
+          $prefix = Join-Path $env:RUNNER_TEMP 'leaf-npm'
+          npm install --global --install-links --prefix "$prefix" "github:$env:GITHUB_REPOSITORY#$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installed = & (Join-Path $prefix 'leaf.cmd') --version
+          if ($LASTEXITCODE -ne 0 -or $installed -ne $env:RELEASE_VERSION) { throw 'Installed command version mismatch.' }
+          $app = Join-Path $prefix 'node_modules/@vicancy/leaf/npm/app/Leaf.exe'
+          if ((Get-Item -LiteralPath $app).VersionInfo.ProductVersion.Split('+')[0] -ne $env:RELEASE_VERSION) { throw 'Installed desktop version mismatch.' }
+          $manifest = Get-Content (Join-Path $env:LOCALAPPDATA 'Leaf/BrowserExtension/manifest.json') -Raw | ConvertFrom-Json
+          $profile = (Get-Content native/extension-profiles.json -Raw | ConvertFrom-Json).development
+          if ($manifest.version -ne $env:RELEASE_VERSION -or $manifest.key -ne $profile.key) { throw 'Installed extension version or identity mismatch.' }
+          & (Join-Path $prefix 'leaf.cmd') extension
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm uninstall --global --prefix "$prefix" '@vicancy/leaf'
+          exit $LASTEXITCODE

@@ -1,0 +1,29 @@
+{
+  "name": "@vicancy/leaf",
+  "version": "0.3.9",
+  "private": true,
+  "description": "Leaf PDF library and reader for Windows, with an unpacked browser extension.",
+  "repository": { "type": "git", "url": "https://github.com/vicancy/leaf.git" },
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "engines": { "node": ">=22.13" },
+  "bin": { "leaf": "npm/cli.cjs" },
+  "files": ["npm/*.cjs", "native/extension-profiles.json"],
+  "type": "module",
+  "scripts": {
+    "postinstall": "node npm/install.cjs",
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/serve.mjs",
+    "dev:native": "dotnet run --project native/Leaf.App/Leaf.App.csproj -- --dev",
+    "dev:native:watch": "dotnet watch --project native/Leaf.App/Leaf.App.csproj --no-hot-reload run -- --dev",
+    "test": "node --test tests/*.test.mjs",
+    "test:install": "node --test tests/npm-install.test.cjs",
+    "test:library": "playwright test --config=playwright.library.config.mjs"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "1.1.1",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "@playwright/test": "^1.65.1"
+  }
+}

@@ -1,0 +1,4 @@
+export class DesktopBridge {
+  constructor(){this.pending=new Map();this.sequence=0;chrome.webview.addEventListener('message',event=>{const message=event.data;if(message.event){this.onEvent?.(message);return;}const entry=this.pending.get(message.id);if(!entry)return;this.pending.delete(message.id);clearTimeout(entry.timer);message.ok?entry.resolve(message.value):entry.reject(Object.assign(new Error(message.error||'Desktop request failed.'),{code:message.code,details:message.details}));});}
+  call(method,params={},timeout=120000){const id=++this.sequence;return new Promise((resolve,reject)=>{const timer=timeout>0?setTimeout(()=>{this.pending.delete(id);reject(new Error('The desktop request timed out. Please try again.'));},timeout):null;this.pending.set(id,{resolve,reject,timer});chrome.webview.postMessage({id,method,params});});}
+}

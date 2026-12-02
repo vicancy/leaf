@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion><UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType><WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier><PlatformTarget>x64</PlatformTarget><Platforms>x64</Platforms>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <AssemblyName>Leaf</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.3.9</Version><ApplicationIcon>leaf.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003"/><PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902"/><ProjectReference Include="..\Leaf.Core\Leaf.Core.csproj"/></ItemGroup>
+  <ItemGroup><Content Include="leaf.ico" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <AssemblyMetadata Include="LeafSourceDirectory" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\src'))" />
+  </ItemGroup>
+  <Target Name="PrepareSharedInterface" BeforeTargets="PrepareForBuild">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)\..\..\scripts\build.mjs&quot; --assets-only" />
+    <ItemGroup><_LeafWebAsset Include="$(MSBuildProjectDirectory)\..\..\dist\**\*" /></ItemGroup>
+  </Target>
+  <!-- Keep web assets out of WinUI's Content pipeline, which also collects publish items. -->
+  <Target Name="CopySharedInterfaceToOutput" AfterTargets="Build" DependsOnTargets="PrepareSharedInterface">
+    <RemoveDir Directories="$(TargetDir)web" />
+    <Copy SourceFiles="@(_LeafWebAsset)" DestinationFiles="@(_LeafWebAsset->'$(TargetDir)web\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishSharedInterface" AfterTargets="Publish" DependsOnTargets="PrepareSharedInterface">
+    <RemoveDir Directories="$(PublishDir)web" />
+    <Copy SourceFiles="@(_LeafWebAsset)" DestinationFiles="@(_LeafWebAsset->'$(PublishDir)web\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishNativeXamlResources" AfterTargets="Publish">
+    <ItemGroup><NativeXamlResource Include="$(TargetDir)**\*.xbf;$(TargetDir)$(AssemblyName).pri"/></ItemGroup>
+    <Copy SourceFiles="@(NativeXamlResource)" DestinationFiles="@(NativeXamlResource->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"/>
+  </Target>
+  <Target Name="BuildLibraryService" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)\..\Leaf.Service\Leaf.Service.csproj&quot; --configuration $(Configuration) --output &quot;$(TargetDir)daemon&quot;" />
+  </Target>
+  <Target Name="PublishLibraryService" AfterTargets="Publish">
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\Leaf.Service\Leaf.Service.csproj&quot; --configuration $(Configuration) --runtime win-x64 --self-contained true -p:Version=$(Version) --output &quot;$(PublishDir)daemon&quot;" />
+  </Target>
+</Project>

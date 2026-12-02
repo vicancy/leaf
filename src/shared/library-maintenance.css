@@ -1,0 +1,72 @@
+.maintenance-dialog{width:760px;max-height:calc(100dvh - 48px);overflow-y:auto}
+.maintenance-dialog p{font-size:14px;line-height:1.6;margin:12px 0}
+.maintenance-dialog h3{font-size:15px;font-weight:600;margin:0}
+.maintenance-dialog .dialog-header{gap:16px;align-items:center;margin-bottom:24px}
+.maintenance-dialog .dialog-header h2{margin:0;min-width:0}
+.maintenance-dialog .dialog-header>button{flex-shrink:0}
+.maintenance-section{border-top:1px solid var(--line);margin-top:24px;padding-top:20px}
+.maintenance-section>.primary-button{margin-top:4px}
+.maintenance-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.maintenance-heading,.maintenance-pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.maintenance-dialog p{overflow-wrap:anywhere}
+.maintenance-dialog .form-error{color:var(--ink);padding:10px 12px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:3px}
+.maintenance-toggle{display:flex;align-items:center;gap:10px;font-size:15px}
+.maintenance-folders{list-style:none;padding:0;margin:8px 0 0}
+.maintenance-folders li{display:flex;align-items:center;gap:14px;padding:8px 0;font-size:14px}
+.maintenance-folders li>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.maintenance-folders li>button{flex-shrink:0}
+.duplicate-groups{display:grid;gap:12px}
+.duplicate-group{border:1px solid var(--line);border-radius:7px;padding:14px}
+.duplicate-group summary{cursor:pointer;font-size:15px;font-weight:600;overflow-wrap:anywhere;line-height:1.5}
+.duplicate-group summary>span,.maintenance-hint{color:var(--muted);font-weight:400}
+.duplicate-group select{display:block;max-width:100%;width:100%;margin-top:8px;padding:9px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:var(--paper);font:inherit}
+.duplicate-copy{display:flex;align-items:flex-start;gap:10px;border-top:1px solid var(--line);padding:12px 0;font-size:14px;line-height:1.5}
+.duplicate-copy:first-of-type{margin-top:12px}
+.duplicate-copy input{margin-top:4px;flex-shrink:0}
+.duplicate-copy>span{overflow-wrap:anywhere;min-width:0}
+.duplicate-copy small{display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.cleanup-path,.maintenance-issues{overflow-wrap:anywhere}
+.maintenance-issues{font-size:14px;margin:16px 0}
+.maintenance-dialog .dialog-actions{flex-wrap:wrap}
+.maintenance-dialog input[type=checkbox]{accent-color:var(--accent)}
+.maintenance-dialog button:disabled{cursor:default;opacity:.55}
+.cleanup-heading h3{font-size:20px}
+.cleanup-rules{padding:16px;background:var(--accent-soft);border-radius:7px;margin:18px 0}
+.cleanup-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+.cleanup-fields label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:600}
+.cleanup-fields{align-items:start}
+.cleanup-folder{display:grid;gap:8px;min-width:0;font-size:13px}
+.cleanup-field-label{font-weight:600}
+.cleanup-folder-actions{display:flex;flex-wrap:wrap;gap:8px}
+.cleanup-folder-actions .quiet-button{height:auto;min-height:36px;white-space:normal;text-align:left;padding-top:7px;padding-bottom:7px;max-width:100%}
+.cleanup-fields select,.cleanup-fields input{width:100%;min-width:0;padding:9px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:var(--paper);font:inherit;font-weight:400}
+.cleanup-locations{margin:24px 0}
+.cleanup-batches{display:grid;gap:12px;margin:12px 0}
+.cleanup-batch{min-width:0;border:1px solid var(--line);border-radius:7px;padding:14px}
+.cleanup-location-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px}
+.cleanup-location-options .cleanup-location{display:grid;gap:6px;min-width:0;height:auto;white-space:normal;text-align:left;padding:12px;border:1px solid var(--line)}
+.cleanup-location>span{font-size:12px;color:var(--muted)}
+.cleanup-location>strong{font-size:13px;font-weight:600;line-height:1.5}
+.cleanup-location[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.cleanup-batch-status{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:13px;color:var(--muted)}
+.copy-conflict{min-width:0;border:1px solid var(--line);border-radius:6px;margin:16px 0;padding:12px}
+.copy-conflict legend{font-size:14px;font-weight:600}
+.copy-version{display:flex;gap:10px;align-items:flex-start;margin:12px 0;padding:12px;background:var(--paper-dark);border:1px solid var(--line);border-radius:5px;font-size:13px}
+.copy-version>span{display:grid;gap:6px;min-width:0}
+.copy-version input{flex-shrink:0;width:16px;height:16px;padding:0;margin:3px 0 0;accent-color:var(--accent)}
+.copy-version-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.cleanup-summary>div{display:grid;grid-template-columns:1fr auto;gap:5px 16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.cleanup-summary strong{font-size:14px;font-weight:600}
+.cleanup-summary span{font-size:13px;color:var(--muted)}
+.cleanup-summary button{grid-column:2;grid-row:1/3;align-self:center}
+.cleanup-summary{margin-bottom:20px}
+.cleanup-footer{position:sticky;bottom:-28px;background:var(--paper);border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;margin-top:20px;flex-wrap:wrap}
+.cleanup-footer .dialog-actions{margin:0}
+.cleanup-footer small{display:block;color:var(--muted);margin-top:5px}
+.cleanup-copies{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.cleanup-radio{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.cleanup-radio input{accent-color:var(--accent);margin-top:3px;flex-shrink:0}
+.cleanup-radio input[type=radio]{width:16px;height:16px;padding:0}
+.cleanup-copies>.duplicate-group{min-width:0}
+@media(max-width:600px){.cleanup-fields,.cleanup-copies{grid-template-columns:1fr}.cleanup-summary>div{grid-template-columns:1fr}.cleanup-summary button{grid-column:1;grid-row:auto;justify-self:start}.cleanup-footer{bottom:-18px}}
+@media(max-width:560px){.maintenance-dialog{padding:18px}.maintenance-heading{align-items:flex-start}.maintenance-dialog .dialog-actions button{flex:1}}

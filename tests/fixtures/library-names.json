@@ -1,0 +1,8 @@
+[
+  { "character": "𠀀", "count": 40, "valid": true },
+  { "character": "😀", "count": 60, "valid": true },
+  { "character": "😀", "count": 61, "valid": false },
+  { "character": "中", "count": 60, "valid": true },
+  { "character": "中", "count": 61, "valid": false },
+  { "character": "a", "count": 0, "valid": false }
+]

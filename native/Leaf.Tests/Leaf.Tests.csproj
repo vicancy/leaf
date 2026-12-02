@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><PlatformTarget>x64</PlatformTarget></PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Leaf.Core\Leaf.Core.csproj"/><ProjectReference Include="..\Leaf.Shared\Leaf.Shared.csproj"/></ItemGroup>
+</Project>

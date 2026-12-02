@@ -1,0 +1,80 @@
+<Project>
+  <PropertyGroup>
+    <PackageOutputPath Condition="'$(PackageOutputPath)' == ''">$(MSBuildProjectDirectory)\..\..\release\tools</PackageOutputPath>
+    <!-- A fresh publish layout prevents files removed from the app from leaking into later packages. -->
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)\obj\pack\$([System.Guid]::NewGuid().ToString('N'))\tool\</PublishDir>
+  </PropertyGroup>
+
+  <Target Name="ResolveLeafCrt" Condition="'$(LeafPublishDirectory)' == ''">
+    <Error Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Text="Package Leaf on Windows with the .NET 10 and Windows SDKs." />
+    <PropertyGroup>
+      <_LeafVsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</_LeafVsWhere>
+    </PropertyGroup>
+    <Error Condition="'$(CrtDirectory)' == '' and !Exists('$(_LeafVsWhere)')"
+           Text="Install Visual Studio C++ build tools, or set -p:CrtDirectory to the x64 redistributable DLL directory." />
+    <Exec Condition="'$(CrtDirectory)' == ''"
+          Command="&quot;$(_LeafVsWhere)&quot; -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_LeafVisualStudio" />
+    </Exec>
+    <Error Condition="'$(CrtDirectory)' == '' and !Exists('$(_LeafVisualStudio)\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt')"
+           Text="Visual C++ redistributable files were not found. Set -p:CrtDirectory to the x64 redistributable DLL directory." />
+    <ReadLinesFromFile Condition="'$(CrtDirectory)' == ''" File="$(_LeafVisualStudio)\VC\Auxiliary\Build\Microsoft.VCRedistVersion.default.txt">
+      <Output TaskParameter="Lines" PropertyName="_LeafCrtVersion" />
+    </ReadLinesFromFile>
+    <ItemGroup Condition="'$(CrtDirectory)' == ''">
+      <_LeafCrtProbe Include="$(_LeafVisualStudio)\VC\Redist\MSVC\$(_LeafCrtVersion.Trim())\x64\Microsoft.VC*.CRT\vcruntime140.dll" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(CrtDirectory)' == ''">
+      <CrtDirectory>@(_LeafCrtProbe->'%(RootDir)%(Directory)')</CrtDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LeafRequiredCrt Include="vcruntime140.dll;vcruntime140_1.dll;msvcp140.dll" />
+    </ItemGroup>
+    <Error Condition="'$(CrtDirectory)' == '' or !Exists('$(CrtDirectory)\%(_LeafRequiredCrt.Identity)')"
+           Text="Missing x64 redistributable: %(_LeafRequiredCrt.Identity). Set -p:CrtDirectory to the Visual C++ x64 redistributable DLL directory." />
+  </Target>
+
+  <!-- PackTool has already published the launcher; add the desktop payload before it collects files. -->
+  <Target Name="PrepareLeafToolPackage" BeforeTargets="PackTool" DependsOnTargets="ResolveLeafCrt">
+    <Error Condition="Exists('$(PackageOutputPath)\$(PackageId).$(PackageVersion).nupkg')" Text="This package version already exists. Increment the source version instead of overwriting it." />
+    <PropertyGroup>
+      <_LeafAppPublish>$([System.IO.Path]::GetFullPath('$(PublishDir)app'))</_LeafAppPublish>
+      <_LeafDotNet Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</_LeafDotNet>
+      <_LeafDotNet Condition="'$(_LeafDotNet)' == ''">dotnet</_LeafDotNet>
+    </PropertyGroup>
+    <Exec Condition="'$(LeafPublishDirectory)' == ''"
+          Command="&quot;$(_LeafDotNet)&quot; publish &quot;$(MSBuildProjectDirectory)\..\Leaf.App\Leaf.App.csproj&quot; --configuration &quot;$(Configuration)&quot; --runtime win-x64 --self-contained true -p:Version=$(Version) -p:DebugType=None --output &quot;$(_LeafAppPublish)&quot;" />
+    <ItemGroup Condition="'$(LeafPublishDirectory)' == ''">
+      <_LeafCrtFiles Include="$(CrtDirectory)\*.dll" />
+      <_LeafLicenses Include="$(MSBuildProjectDirectory)\..\licenses\**\*" />
+      <_LeafNotices Include="$(MSBuildProjectDirectory)\..\THIRD-PARTY-NOTICES.txt;$(MSBuildProjectDirectory)\..\README.md" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LeafCrtFiles)" DestinationFolder="$(_LeafAppPublish)" />
+    <Copy SourceFiles="@(_LeafCrtFiles)" DestinationFolder="$(_LeafAppPublish)\daemon" />
+    <Copy SourceFiles="@(_LeafLicenses)" DestinationFiles="@(_LeafLicenses->'$(_LeafAppPublish)\licenses\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_LeafNotices)" DestinationFolder="$(_LeafAppPublish)" />
+    <!-- Keep the existing option to package a separately prepared application directory. -->
+    <ItemGroup Condition="'$(LeafPublishDirectory)' != ''">
+      <_LeafPreparedFiles Include="$(LeafPublishDirectory)\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_LeafPreparedFiles)" DestinationFiles="@(_LeafPreparedFiles->'$(_LeafAppPublish)\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <ItemGroup>
+      <_LeafRequiredFiles Include="Leaf.exe;Leaf.dll;App.xbf;Leaf.pri;pdfium.dll;e_sqlite3.dll;coreclr.dll;Microsoft.ui.xaml.dll;vcruntime140.dll;vcruntime140_1.dll;msvcp140.dll;THIRD-PARTY-NOTICES.txt;README.md;web\index.html;web\main.js;web\shared\workspace.js;web\desktop\adapter.js;daemon\Leaf.Service.exe;daemon\Leaf.Service.dll;daemon\Leaf.Service.runtimeconfig.json;daemon\Leaf.Core.dll;daemon\Leaf.Shared.dll;daemon\pdfium.dll;daemon\e_sqlite3.dll;daemon\coreclr.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_LeafAppPublish)\%(_LeafRequiredFiles.Identity)')" Text="The Leaf application payload is incomplete: %(_LeafRequiredFiles.Identity) is missing." />
+  </Target>
+
+  <Target Name="WriteLeafPackageMetadata" AfterTargets="Pack">
+    <PropertyGroup>
+      <_LeafPackage>$([System.IO.Path]::GetFullPath('$(PackageOutputPath)\$(PackageId).$(PackageVersion).nupkg'))</_LeafPackage>
+    </PropertyGroup>
+    <GetFileHash Files="$(_LeafPackage)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_LeafPackageHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(_LeafPackage).sha256" Lines="@(_LeafPackageHash->'%(FileHash)  %(Filename)%(Extension)')" Overwrite="true" Encoding="ASCII" />
+    <WriteLinesToFile File="$(PackageOutputPath)\NuGet.Config"
+                      Lines="&lt;configuration&gt;&lt;packageSources&gt;&lt;clear /&gt;&lt;add key=&quot;Leaf-local&quot; value=&quot;.&quot; /&gt;&lt;/packageSources&gt;&lt;/configuration&gt;"
+                      Overwrite="true" Encoding="UTF-8" />
+  </Target>
+</Project>

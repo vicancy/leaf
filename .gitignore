@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.zip
+.qa/
+**/bin/
+**/obj/
+.tools/
+release/
+*.log
+.task-backups/
+.task-screenshot-backup/
+*.tgz

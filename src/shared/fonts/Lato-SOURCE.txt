@@ -1,0 +1,5 @@
+Lato, normal styles 400 and 700. Unmodified font files from Google Fonts (v25).
+Regular: https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHvxk.ttf
+Bold: https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVew8.ttf
+License: SIL Open Font License 1.1; see Lato-OFL.txt.
+License source: https://raw.githubusercontent.com/google/fonts/main/ofl/lato/OFL.txt

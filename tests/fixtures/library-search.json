@@ -1,0 +1,20 @@
+{
+  "documents": [
+    {"filename":"项目 计划.pdf","tags":["研究"]},
+    {"filename":"Café Straße.pdf","tags":["Typography"]},
+    {"filename":"100%_Focus.pdf","tags":[]},
+    {"filename":"ＰＡＰＥＲ.pdf","tags":["Design"]}
+  ],
+  "cases": [
+    {"query":"项目 计划","expected":["项目 计划.pdf"]},
+    {"query":"项目　计划","expected":["项目 计划.pdf"]},
+    {"query":" 项目\t\n研究 ","expected":["项目 计划.pdf"]},
+    {"query":"项目\u0085计划","expected":["项目 计划.pdf"]},
+    {"query":"项目\uFEFF计划","expected":["项目 计划.pdf"]},
+    {"query":"CAFÉ STRASSE typography","expected":["Café Straße.pdf"]},
+    {"query":"ＰＡＰＥＲ design","expected":["ＰＡＰＥＲ.pdf"]},
+    {"query":"paper","expected":["ＰＡＰＥＲ.pdf"]},
+    {"query":"100%_","expected":["100%_Focus.pdf"]},
+    {"query":"项目 missing","expected":[]}
+  ]
+}

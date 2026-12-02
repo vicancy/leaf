@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Leaf · PDF Reader",
+  "version": "0.3.9",
+  "minimum_chrome_version": "128",
+  "description": "A PDF library with inline tags and shelves, continuous annotations, and standard PDF export.",
+  "action": { "default_title": "Open Leaf", "default_icon": "icon-128.png" },
+  "icons": { "128": "icon-128.png" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "optional_permissions": ["nativeMessaging"],
+  "optional_host_permissions": ["http://*/*", "https://*/*", "file:///*"],
+  "web_accessible_resources": [{ "resources": ["index.html"], "matches": ["<all_urls>"] }],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; worker-src 'self';" }
+}

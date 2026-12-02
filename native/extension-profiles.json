@@ -1,0 +1,8 @@
+{
+  "development": {
+    "id": "pgoahgjojodejaakncghofbbfkgcimok",
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApq2fVfhxfqlBZOKN1cohkSTBi2FJXcUL/zUrrBO2M9HZIUf5RY/fe8gfREGNBr8zLe2Bbh8NSU6G51NpLqpBnvEiJ96ON4JDc+668geKAq7r/6cP5x5mpAVzY3H/9H3U/Nw4izC6jfYQA74ZkFOHghu7/jtmPtRTl+02XxuJ+i0gcLpGvfcvCqpoH6PHsbJwGSX3nylZV+H2foKh65q1cRDQtcL+0AfsELqJ34U7RYwjbcW3O43g4/yi2VeT3/A4bnQYT146Jm/dfeOvOTgzSNXpFsstylcIUkwban3Ypsne6dshfubM3SJ6i880EV9kB550ZbS0GOBhd2qVMEV8vwIDAQAB",
+    "purpose": "Stable identity for unpacked GitHub releases and development Native Messaging verification"
+  },
+  "store": null
+}

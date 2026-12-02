@@ -68,7 +68,12 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
   });
   await page.addInitScript(()=>{let receive;window.chrome={webview:{addEventListener:(_,fn)=>receive=fn,postMessage:message=>window.metadataRequest(message).then(value=>receive({data:{id:message.id,ok:true,value}}),error=>receive({data:{id:message.id,ok:false,error:error.message}}))}};});
   await page.goto('https://leaf.test/index.html');await page.locator('#shelf-nav [data-shelf="s"]').click();
-  await page.locator('[data-open="open"]').click();await expect(page.locator('#reader-title')).toHaveText('Reading');
+  await page.locator('[data-open="open"]').click();
+  try { await expect(page.locator('#reader-title')).toHaveText('Reading'); }
+  catch(error) {
+    console.error('Reader startup:',await page.locator('#toast').textContent(),'Page errors:',errors);
+    throw error;
+  }
   await page.locator('#next-page').click();await expect(page.locator('#page-number')).toHaveValue('2');
   await page.locator('#reading-options summary').click();await page.locator('#reader-shelves').click();
   const popup=page.locator('#library-popover');

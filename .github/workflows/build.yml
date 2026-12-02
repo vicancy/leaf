@@ -38,3 +38,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --no-build -c Release --project native/Leaf.Tests/Leaf.Tests.csproj -- --feature review-regressions
           exit $LASTEXITCODE
+      - name: Keep browser failure details
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-details
+          path: .qa/library-controls/
+          if-no-files-found: ignore
+          retention-days: 7

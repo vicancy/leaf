@@ -7,13 +7,13 @@ using System.Text;
 namespace Leaf.Shared;
 
 public sealed record AppHello(string DataDirectory,string? LibraryId,int ProtocolMajor,int Schema,string BinaryVersion,string Profile,string? ScanRoot=null);
-public sealed record AppWelcome(string LibraryId,int ProtocolMajor,int Schema,string BinaryVersion,string Profile,int ProcessId,string ConnectionId,bool LegacyWriter=true);
+public sealed record AppWelcome(string LibraryId,int ProtocolMajor,int Schema,string BinaryVersion,string Profile,int ProcessId,string ConnectionId,bool DesktopLease=true);
 public sealed record ContentTicket(string Pipe,int Length,string Sha256);
 
 public static class DaemonWire
 {
-    public const int Schema=5,InlineBytes=Wire.ControlBytes-2048,ContentBytes=192*1024*1024,MaxRequests=16;
-    public const string Version="0.3.8";
+    public const int Schema=8,InlineBytes=Wire.ControlBytes-2048,ContentBytes=192*1024*1024,MaxRequests=16;
+    public const string Version="0.3.9";
     public static void ValidateHello(AppHello hello,string directory,string? scanRoot,string libraryId,int schema,string profile)
     {
         if(!SamePath(hello.DataDirectory,directory)||hello.LibraryId is not null&&hello.LibraryId!=libraryId)

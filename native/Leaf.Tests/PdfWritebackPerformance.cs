@@ -9,7 +9,7 @@ internal static class PdfWritebackPerformance
     public static async Task Run()
     {
         var fixture=await PdfWritebackTests.Fixture();string source=fixture.CreateLargePdf(incompressible:true);long initialBytes=new FileInfo(source).Length,minBytes=initialBytes;var clock=new Clock();var writes=new List<double>();var saves=new List<double>();long peak=0;int changes=0;
-        using var catalog=new Catalog(Path.Combine(fixture.Root,NotesMigration.StoreName),true,clock);catalog.Discover([new FileInfo(source)]);string document=catalog.FindPath(source)!.Id;var revision=catalog.CaptureRevision(document);catalog.EnsureAnnotations(revision);var client=catalog.OpenSharedClient("App");
+        using var catalog=new Catalog(Path.Combine(fixture.Root,LibraryStore.StoreName),clock);catalog.Discover([new FileInfo(source)]);string document=catalog.FindPath(source)!.Id;var revision=catalog.CaptureRevision(document);catalog.EnsureAnnotations(revision);var client=catalog.OpenSharedClient("App");
         JsonElement Command(string method,object payload){var value=catalog.LibraryCommand(client,method,JsonSerializer.SerializeToElement(payload,Wire.Json));if(!value.GetProperty("ok").GetBoolean())throw new Exception(value.GetRawText());return value.GetProperty("value");}
         var note=Command("annotation.create",new{operationId=Guid.NewGuid().ToString("N"),writerEpoch=client.WriterEpoch,documentId=document,id="continuous",revisionId=revision.Revision.RevisionId,pageIndex=0,kind="note",comment="first",excerpt="",color="#315bdc",geometry=new AnnotationGeometry(Point:[40,500])});
         long version=note.GetProperty("version").GetInt64();var scheduler=new PdfWritebackScheduler(catalog);
@@ -26,7 +26,7 @@ internal static class PdfWritebackPerformance
         clock.Advance();scheduler.Tick();catalog.CollectContent([]);
         double P95(List<double> values)=>values.Order().ElementAt((int)Math.Ceiling(values.Count*.95)-1);
         long content=Directory.GetFiles(catalog.ContentDirectory,"*.pdf").Sum(p=>new FileInfo(p).Length),backups=Directory.GetFiles(fixture.PdfRoot,".leaf-source-*.pdf").Length,stages=Directory.GetFiles(fixture.PdfRoot,".leaf-stage-*.pdf").Length;
-        long jobs,items;using(var db=SharedLibraryFixtures.Open(Path.Combine(fixture.Root,NotesMigration.StoreName))){using var q=db.CreateCommand();q.CommandText="SELECT count(*) FROM pdf_save_jobs";jobs=Convert.ToInt64(q.ExecuteScalar());q.CommandText="SELECT count(*) FROM pdf_save_job_items";items=Convert.ToInt64(q.ExecuteScalar());}
+        long jobs,items;using(var db=SharedLibraryFixtures.Open(Path.Combine(fixture.Root,LibraryStore.StoreName))){using var q=db.CreateCommand();q.CommandText="SELECT count(*) FROM pdf_save_jobs";jobs=Convert.ToInt64(q.ExecuteScalar());q.CommandText="SELECT count(*) FROM pdf_save_job_items";items=Convert.ToInt64(q.ExecuteScalar());}
         var report=new{initialBytes,minimumSourceBytes=minBytes,sourceBytes=new FileInfo(source).Length,generations=41,changes,writeP95Ms=P95(writes),saveP95Ms=P95(saves),peakPrivateMiB=peak/1048576d,retainedContentBytes=content,sourceBackups=backups,stagingFiles=stages,retainedJobs=jobs,retainedItems=items,status=catalog.WritebackStatus(document)};
         fixture.Write("writeback-performance.json",report);Console.WriteLine(JsonSerializer.Serialize(report));Console.WriteLine("Performance evidence: "+fixture.Root);
         if(P95(writes)>6)throw new Exception("Concurrent writer p95 exceeds the frozen 6 ms gate.");

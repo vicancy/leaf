@@ -27,6 +27,8 @@ CREATE TABLE pdf_save_jobs (
     document_id TEXT NOT NULL REFERENCES documents(id),
     target_location_id TEXT NOT NULL,
     target_lock_key TEXT NOT NULL,
+    target_path TEXT NOT NULL DEFAULT '',
+    backup_path TEXT NOT NULL DEFAULT '',
     expected_location_version INTEGER NOT NULL CHECK (expected_location_version > 0),
     base_revision_id TEXT NOT NULL,
     base_content_key TEXT NOT NULL,
@@ -77,4 +79,3 @@ CREATE INDEX save_items_annotation ON pdf_save_job_items(annotation_id);
 CREATE TRIGGER save_item_immutable BEFORE UPDATE ON pdf_save_job_items BEGIN
     SELECT RAISE(ABORT, 'Save snapshot items are immutable');
 END;
-

@@ -3,13 +3,12 @@ using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-// These are synthetic legacy inputs, never a copy of the user's library.
+// These are synthetic inputs, never a copy of the user's library.
 internal sealed class SharedLibraryFixtures
 {
     public string Root { get; }
     public string PdfRoot => Path.Combine(Root,"pdfs");
-    public string LegacyDatabase => Path.Combine(Root,"legacy-v1.db");
-    public string CurrentDatabase => Path.Combine(Root,"library.db");
+    public string CurrentDatabase => Path.Combine(Root,LibraryStore.StoreName);
     public static string Repository => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented=true };
     public SharedLibraryFixtures(string name)
@@ -17,7 +16,7 @@ internal sealed class SharedLibraryFixtures
         Root=Path.Combine(Repository,".qa","shared-library",name+"-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(PdfRoot);
     }
-    public void Create()
+    public void Create(bool automatic=false)
     {
         foreach(var name in new[]{"reading.pdf","mixed-pages.pdf","scanned.pdf","long-document.pdf","encrypted.pdf"})
             File.Copy(Path.Combine(Repository,"native","Leaf.Tests","Fixtures",name),Path.Combine(PdfRoot,name));
@@ -26,68 +25,33 @@ internal sealed class SharedLibraryFixtures
         File.Copy(Path.Combine(PdfRoot,"reading.pdf"),Path.Combine(PdfRoot,"copy","reading.pdf"));
         WriteGeometryPdf(Path.Combine(PdfRoot,"geometry.pdf"));
         using(var source=new PdfDocument(Path.Combine(PdfRoot,"mixed-pages.pdf")))
-            File.WriteAllBytes(Path.Combine(PdfRoot,"existing-notes.pdf"),source.Export([
-                new("original-note",1,1,"#315bdc",2,[new(.2,.3,.025,.025)],[],"原有批注：保留"),
-                new("original-region",2,9,"#edc74c",2,[new(.15,.2,.3,.15)],[],"区域批注",Region:true)],[]));
-        using(var db=Open(LegacyDatabase))
+            File.WriteAllBytes(Path.Combine(PdfRoot,"existing-notes.pdf"),source.ExportCanonical([
+                new("original-note",0,"note",new(Point:[100,260]),"原有批注：保留","","#315bdc"),
+                new("original-region",1,"region",new(Quad:[[70,210],[120,210],[70,170],[120,170]]),"区域批注","","#edc74c")],[]));
+        using(var catalog=new Catalog(CurrentDatabase))
         {
-            // Frozen v1-shaped schema predating folder/discovery/recycle fields.
-            // This is a regression fixture, not proof of a released v1 binary's schema.
-            Execute(db,"""
-                PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
-                CREATE TABLE books(id TEXT PRIMARY KEY,path TEXT NOT NULL UNIQUE COLLATE NOCASE,name TEXT NOT NULL,size INTEGER NOT NULL,modified INTEGER NOT NULL,identity TEXT,status TEXT NOT NULL DEFAULT 'unread',favorite INTEGER NOT NULL DEFAULT 0,missing INTEGER NOT NULL DEFAULT 0,online INTEGER NOT NULL DEFAULT 0,page INTEGER NOT NULL DEFAULT 1,pages INTEGER NOT NULL DEFAULT 0,last_opened INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE shelves(name TEXT PRIMARY KEY COLLATE NOCASE);
-                CREATE TABLE book_shelves(book_id TEXT REFERENCES books(id) ON DELETE CASCADE,name TEXT REFERENCES shelves(name) ON DELETE CASCADE,PRIMARY KEY(book_id,name));
-                CREATE TABLE tags(book_id TEXT REFERENCES books(id) ON DELETE CASCADE,name TEXT COLLATE NOCASE,PRIMARY KEY(book_id,name));
-                CREATE TABLE roots(path TEXT PRIMARY KEY COLLATE NOCASE,excluded INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-                PRAGMA user_version=1;
-                """);
-            var files=new Dictionary<string,string> { ["legacy-reading"]="reading.pdf",["legacy-copy"]="copy/reading.pdf",["legacy-missing"]="missing.pdf",["legacy-corrupt"]="scanned.pdf",["legacy-duplicate-page"]="mixed-pages.pdf" };
+            catalog.SetSetting("discoveryScope","folders");
+            catalog.SetSetting("notesAutoWriteback",automatic?"true":"false");
+            catalog.AddRoot(PdfRoot);
+            var files=new Dictionary<string,string> { ["reading"]="reading.pdf",["copy"]="copy/reading.pdf",["missing"]="missing.pdf",["scan"]="scanned.pdf",["mixed"]="mixed-pages.pdf" };
+            using var db=Open(CurrentDatabase);
             foreach(var (id,relative) in files)
             {
-                var file=new FileInfo(Path.Combine(PdfRoot,relative));
-                Execute(db,"INSERT INTO books(id,path,name,size,modified,missing,page,pages,last_opened,favorite,status) VALUES($id,$path,$name,$size,0,$missing,2,4,1730000000000,1,'reading')",
-                    ("$id",id),("$path",file.FullName),("$name",file.Name),("$size",file.Exists?file.Length:0),("$missing",file.Exists?0:1));
+                var f=new FileInfo(Path.Combine(PdfRoot,relative));
+                Execute(db,"INSERT INTO documents(id,title,added_at) VALUES($id,$name,1)",("$id",id),("$name",Path.GetFileNameWithoutExtension(f.Name)));
+                Execute(db,"INSERT INTO document_locations(id,document_id,kind,local_path,path_key,file_name,folder,availability) VALUES($id,$id,'local_file',$path,$key,$name,$folder,$status)",("$id",id),("$path",f.FullName),("$key",Catalog.LocationPathKey(f.FullName)),("$name",f.Name),("$folder",f.DirectoryName!),("$status",f.Exists?"available":"missing"));
+                Execute(db,"UPDATE documents SET preferred_location_id=$id WHERE id=$id",("$id",id));
+                if(!f.Exists)continue;
+                catalog.Discover([f]);
+                catalog.EnsureAnnotations(catalog.CaptureRevision(id));
             }
-            Execute(db,"INSERT INTO roots VALUES($path,0)",("$path",PdfRoot));
-            Execute(db,"INSERT INTO shelves VALUES('Research'); INSERT INTO tags VALUES('legacy-reading','中文'); INSERT INTO book_shelves VALUES('legacy-reading','Research');");
-            Set(db,"discoveryScope","folders");
-            Set(db,"bookmarks:legacy-reading","[{\"Page\":1,\"Title\":\"开篇\",\"Note\":\"第一行\\n第二行\"},{\"Page\":2,\"Title\":\"Same name\",\"Note\":\"kept\"}]");
-            Set(db,"bookmarks:legacy-missing","[{\"Page\":9,\"Title\":\"Missing source\",\"Note\":\"Do not discard\"}]");
-            Set(db,"bookmarks:legacy-corrupt","[{broken JSON");
-            Set(db,"bookmarks:legacy-duplicate-page","[{\"Page\":1,\"Title\":\"First\",\"Note\":\"A\"},{\"Page\":1,\"Title\":\"Second\",\"Note\":\"B\"}]");
-            Set(db,"webDraft:legacy-reading","{\"id\":\"legacy-reading\",\"marks\":[{\"id\":\"note-1\",\"page\":1,\"type\":\"note\",\"point\":[0.2,0.3],\"comment\":\"未写入 PDF\"}],\"version\":\"0\",\"size\":0}");
-            Set(db,"webDraft:legacy-corrupt","{broken draft");
-            Set(db,"draft:legacy-reading","[{\"Id\":\"old-native\",\"Page\":1,\"Kind\":1,\"Text\":\"旧资产保留\"}]");
-            using var target=Open(CurrentDatabase);db.BackupDatabase(target);
+            catalog.SetMetadata("reading",["中文"],["Research"],"reading",true);
+            catalog.SetPage("reading",2);
+            catalog.BookmarkPage("reading",1,"开篇","第一行\n第二行");
+            catalog.BookmarkPage("reading",2,"Same name","kept");
         }
-        using(var catalog=new Catalog(CurrentDatabase)){catalog.InitializeWebCatalog();}
-        var browserId="url-https://example.invalid/paper.pdf";
-        var browser=new Dictionary<string,string>
-        {
-            ["leaf-library-v1"]=JsonSerializer.Serialize(new {version=1,revision=7,
-                books=new[]{new {id=browserId,title="reading",filename="reading.pdf",sourceUrl="https://example.invalid/paper.pdf",page=2,pages=4,tags=new[]{"Research"},shelves=new[]{"s1"}}},
-                tags=new[]{new{id="t1",name="Research",color="#e9e1ce"},new{id="t2",name="research",color="#315bdc"}},
-                shelves=new[]{new{id="s1",name="Research"},new{id="s2",name="research"}}}),
-            ["leaf-bookmarks-"+browserId]="[{\"page\":1,\"title\":\"Browser same-page\",\"note\":\"conflicts with native page 1\"}]",
-            ["leaf-bookmarks-missing"]="[{\"page\":3,\"title\":\"No stored file\",\"note\":\"keep\"}]",
-            ["leaf-bookmarks-corrupt"]="[{broken JSON",
-            ["leaf-bookmarks-duplicate"]="[{\"page\":1,\"title\":\"A\",\"note\":\"\"},{\"page\":1,\"title\":\"B\",\"note\":\"\"}]",
-            ["leaf-draft-"+browserId]="[{\"id\":\"browser-note\",\"page\":1,\"type\":\"note\",\"point\":[120,450],\"comment\":\"PDF user-space coordinates\"}]",
-            ["leaf-draft-corrupt"]="{broken draft"
-        };
-        Write("browser-storage.json",browser);
-        Write("expected.json",new {
-            fixtureVersion=1,legacySchemaVersion=1,currentSchemaVersion=5,
-            sourceNamespace="synthetic-native-v1",documentId="legacy-reading",pageIndex=0,title="开篇",note="第一行\n第二行",
-            browserNamespace="synthetic-browser-profile-1",browserId,
-            associationCandidate="legacy-reading",automaticAssociation=false,
-            unresolved=new[]{"legacy-missing: unavailable source and page 9","legacy-corrupt: invalid bookmarks and draft JSON","legacy-duplicate-page: both entries retained for resolution","browser: Research/research name collisions","browser: page 1 collision requires a decision"},
-            independentCopy="legacy-copy",scanRoot=PdfRoot,
-            files=Directory.GetFiles(PdfRoot,"*.pdf",SearchOption.AllDirectories).Select(path=>new {path=Path.GetRelativePath(Root,path),sha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))})
-        });
-        AssertIsolated(LegacyDatabase);AssertIsolated(CurrentDatabase);
+        LibraryStore.Publish(Root);
+        AssertIsolated(CurrentDatabase);
     }
     public void AssertIsolated(string database)
     {
@@ -126,7 +90,6 @@ internal sealed class SharedLibraryFixtures
     }
     public static SqliteConnection Open(string path){var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Pooling=false}.ToString());db.Open();return db;}
     public static void Execute(SqliteConnection db,string sql,params (string,object)[] args){using var cmd=db.CreateCommand();cmd.CommandText=sql;foreach(var(key,value)in args)cmd.Parameters.AddWithValue(key,value);cmd.ExecuteNonQuery();}
-    static void Set(SqliteConnection db,string key,string value)=>Execute(db,"INSERT INTO settings VALUES($key,$value)",("$key",key),("$value",value));
     internal static void WriteGeometryPdf(string path,bool inherited=false)
     {
         var objects=new List<string> {"<< /Type /Catalog /Pages 2 0 R >>",inherited?"<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 /MediaBox [-200 -100 600 800] /CropBox [-120 -60 500 740] /Rotate 270 /UserUnit 99 >>":"<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"};

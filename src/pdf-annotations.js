@@ -3,7 +3,7 @@ import { parseTags } from './ideas.js';
 // Read all annotation metadata without rendering every page. Tags live in the
 // PDF itself; ordinary readers can ignore this optional custom dictionary key.
 export function readPdfIdeas(pdf, lib = globalThis.PDFLib) {
-  const { PDFName, PDFDict, PDFArray, PDFNumber, PDFRawStream, decodePDFRawStream } = lib;
+  const { PDFName, PDFDict, PDFArray, PDFNumber } = lib;
   const ideas = [];
   pdf.getPages().forEach((page, pageIndex) => {
     const annotations = page.node.Annots();
@@ -11,19 +11,9 @@ export function readPdfIdeas(pdf, lib = globalThis.PDFLib) {
     for (let index = 0; index < annotations.size(); index++) {
       const annotation = pdf.context.lookup(annotations.get(index));
       if (!(annotation instanceof PDFDict)) continue;
-      let type = annotation.get(PDFName.of('Subtype'))?.decodeText?.();
+      const type = annotation.get(PDFName.of('Subtype'))?.decodeText?.();
       if (!['Text','FreeText','Highlight','Underline','Ink','StrikeOut','Squiggly','Square'].includes(type)) continue;
       const read = key => pdf.context.lookup(annotation.get(PDFName.of(key)));
-      const image = read('LeafScreenshot');
-      let screenshot;
-      if (type === 'Square' && image instanceof PDFRawStream) {
-        const bytes = decodePDFRawStream(image).decode();
-        // A custom, optional PNG stream retains the excerpt without covering the page.
-        if (bytes[0]===137 && bytes[1]===80 && bytes[2]===78 && bytes[3]===71) {
-          let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-          screenshot=`data:image/png;base64,${btoa(binary)}`;type='screenshot';
-        }
-      }
       const contents = read('Contents'), tags = read('LeafTags'), rect = read('Rect');
       const excerpt = read('LeafExcerpt')?.decodeText?.();
       const values = rect instanceof PDFArray ? rect.asArray().map(value => pdf.context.lookup(value)).filter(value => value instanceof PDFNumber).map(value => value.asNumber()) : [];
@@ -31,7 +21,7 @@ export function readPdfIdeas(pdf, lib = globalThis.PDFLib) {
       ideas.push({ id:`pdf-${pageIndex + 1}-${index}`, page:pageIndex + 1, annotationIndex:index, type,
         comment:(excerpt!==undefined?read('LeafComment')?.decodeText?.():undefined) ?? contents?.decodeText?.() ?? '',
         ...(excerpt!==undefined?{text:excerpt}:{}), tags:tags instanceof PDFArray ? parseTags(tags.asArray().map(value => pdf.context.lookup(value)?.decodeText?.() || '')) : [],
-        color,region:read('LeafRegion')?.decodeText?.()==='true',existing:true,rect:values.length === 4 ? values : null, ...(screenshot?{screenshot}:{}) });
+        color,region:read('LeafRegion')?.decodeText?.()==='true',existing:true,rect:values.length === 4 ? values : null });
     }
   });
   return ideas;
@@ -68,10 +58,10 @@ export async function exportAnnotatedPdf(source, marks, lib = globalThis.PDFLib)
       continue;
     }
     const color = rgb(mark.color), colorCommand = color.map(n).join(' ');
-    const points = mark.type === 'screenshot' ? [[mark.rect[0],mark.rect[1]],[mark.rect[2],mark.rect[3]]] : mark.type === 'ink' ? mark.points : mark.type === 'note'
+    const points = mark.type === 'ink' ? mark.points : mark.type === 'note'
       ? [mark.point, [mark.point[0] + 20, mark.point[1] + 20]] : mark.quads.flat();
-    const rect = bounds(points, mark.type === 'screenshot' ? 0 : mark.type === 'ink' ? mark.width + 1 : 1);
-    const subtype = { highlight: 'Highlight', underline: 'Underline', ink: 'Ink', note: 'Text', screenshot:'Square' }[mark.type];
+    const rect = bounds(points, mark.type === 'ink' ? mark.width + 1 : 1);
+    const subtype = { highlight: 'Highlight', underline: 'Underline', ink: 'Ink', note: 'Text' }[mark.type];
     const opacity = mark.type === 'highlight' ? .35 : 1;
     const dictionary = {
       Type: PDFName.of('Annot'), Subtype: PDFName.of(subtype), Rect: rect,
@@ -95,11 +85,6 @@ export async function exportAnnotatedPdf(source, marks, lib = globalThis.PDFLib)
           drawing += `1.2 w ${n(bl[0])} ${n(bl[1])} m ${n(br[0])} ${n(br[1])} l S\n`;
         }
       }
-    } else if (mark.type === 'screenshot') {
-      const binary=atob(mark.screenshot.split(',')[1]);
-      dictionary.LeafScreenshot=ctx.register(ctx.stream(Uint8Array.from(binary,c=>c.charCodeAt(0)),{Type:PDFName.of('EmbeddedFile'),Subtype:PDFName.of('image/png')}));
-      dictionary.BS=ctx.obj({W:1,S:PDFName.of('S')});
-      drawing+=`1 w ${n(rect[0]+.5)} ${n(rect[1]+.5)} ${n(Math.max(0,rect[2]-rect[0]-1))} ${n(Math.max(0,rect[3]-rect[1]-1))} re S\n`;
     } else if (mark.type === 'ink') {
       dictionary.InkList = [mark.points.flat()];
       dictionary.BS = ctx.obj({ W: mark.width, S: PDFName.of('S') });

@@ -6,12 +6,11 @@ import names from './fixtures/library-names.json' with {type:'json'};
 import { popoverPosition } from '../src/shared/library-controls.js';
 
 function fixture() {
-  let count=0;
-  return ensureTagCatalog({version:1,shelves:[{id:'study',name:'Study'},{id:'later',name:'Later'},{id:'work',name:'Work'}],books:[
-    {id:'a',title:'中文书',filename:'中文书.pdf',folder:'C:/Books',tags:[' 阅读 ','Type'],shelves:['study','work'],lastOpened:20,page:3,added:1},
-    {id:'b',title:'Book B',filename:'B.pdf',folder:'C:/Books',tags:['阅读'],shelves:['study'],finished:true,lastOpened:10,added:2},
+  return ensureTagCatalog({version:2,tags:[{id:'t1',name:'阅读'},{id:'t2',name:'Type'}],shelves:[{id:'study',name:'Study'},{id:'later',name:'Later'},{id:'work',name:'Work'}],books:[
+    {id:'a',title:'中文书',filename:'中文书.pdf',folder:'C:/Books',tags:['t1','t2'],shelves:['study','work'],lastOpened:20,page:3,added:1},
+    {id:'b',title:'Book B',filename:'B.pdf',folder:'C:/Books',tags:['t1'],shelves:['study'],finished:true,lastOpened:10,added:2},
     {id:'c',title:'Book C',filename:'C.pdf',folder:'C:/Downloads',tags:[],shelves:[],lastOpened:0,added:3},
-  ]},()=>`t${++count}`);
+  ]});
 }
 const ids=books=>books.map(book=>book.id);
 
@@ -31,7 +30,7 @@ test('tag creation and rename accept 60 Unicode code points and reject 61',()=>{
   }
 });
 
-test('existing named tags gain one shared catalog and keep their stable IDs after reload',()=>{
+test('tag identities are stable after reload',()=>{
   const original=fixture();assert.equal(original.tags.length,2);
   const reloaded=ensureTagCatalog(readLibrary({getItem:()=>JSON.stringify(original)},'library',{}));
   assert.deepEqual(reloaded,original);

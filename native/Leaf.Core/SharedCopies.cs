@@ -14,7 +14,6 @@ public sealed partial class Catalog
 {
     internal void CreateCopySchema()
     {
-        if(!NotesEnabled)return;
         lock(_gate)Execute("""
             CREATE TABLE IF NOT EXISTS shared_copy_history(id TEXT PRIMARY KEY,document_id TEXT NOT NULL REFERENCES documents(id),created_at INTEGER NOT NULL,snapshot_json TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS shared_copy_locations(location_id TEXT PRIMARY KEY REFERENCES document_locations(id),accepted_sha256 TEXT NOT NULL);
@@ -27,8 +26,6 @@ public sealed partial class Catalog
         RequireDocument(id);
         if(Convert.ToInt32(Scalar("SELECT count(*) FROM pdf_save_jobs WHERE document_id=$doc AND state IN('prepared','staged','replaced','recovery_required')",("$doc",id)))>0)
             throw new InvalidOperationException("A PDF save is in progress. Wait for it to finish before sharing records.");
-        if(Convert.ToInt32(Scalar("SELECT count(*) FROM migration_items WHERE document_id=$doc AND status IN('unresolved','conflict')",("$doc",id)))>0)
-            throw new InvalidOperationException("Review this book's imported data before sharing its record.");
         var notes=Annotations(id).ToList();var bookmarks=new List<Bookmark>();
         using(var q=Command(BookmarkSelect+"WHERE b.document_id=$id ORDER BY b.page_index,b.id",("$id",id)))using(var r=q.ExecuteReader())while(r.Read())bookmarks.Add(BookmarkRow(r));
         if(notes.Any(n=>n.NeedsReview||n.Kind=="unsupported")||bookmarks.Any(b=>b.NeedsReview))
@@ -48,7 +45,6 @@ public sealed partial class Catalog
 
     internal CopyMergePlan PrepareCopyMerge(IReadOnlyList<string> ids,string primary,CancellationToken cancellation=default)
     {
-        if(!NotesEnabled)throw new InvalidOperationException("Upgrade this library to shared Notes before sharing records.");
         if(ids.Count<2||ids.Count>200||ids.Distinct().Count()!=ids.Count||!ids.Contains(primary))throw new ArgumentException("Choose a main copy and at least one other book.");
         lock(_revisionGate)
         {

@@ -2,14 +2,9 @@ export const SCAN_CLARITY = { version:2, enabled:true, whitePoint:245, textMode:
 
 export function normalizeClarity(value) {
   const settings = value && typeof value === 'object' ? {...value} : {};
-  // Keep existing stroke/sharpness preferences. The old contrast darkened gray;
-  // it has no equivalent white point and must not be reused as a threshold.
-  if (!Object.hasOwn(settings,'strokeWeight')) settings.strokeWeight = settings.blackWeight;
   const number = (key, min, max) => typeof settings[key] === 'number' && Number.isFinite(settings[key])
     ? Math.max(min, Math.min(max, settings[key])) : SCAN_CLARITY[key];
-  // Upgrade the former whole-page choice to Auto once. Later manual overrides
-  // remain explicit preferences, including when enhancement is turned off.
-  const textMode = settings.version === 2 && ['dark','light'].includes(settings.textMode) ? settings.textMode : 'auto';
+  const textMode = ['dark','light'].includes(settings.textMode) ? settings.textMode : 'auto';
   return { version:2, enabled:typeof settings.enabled === 'boolean' ? settings.enabled : SCAN_CLARITY.enabled,
     whitePoint:Math.round(number('whitePoint',1,255)), textMode,
     strokeWeight:number('strokeWeight',0,60), sharpness:number('sharpness',0,100) };

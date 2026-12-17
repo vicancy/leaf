@@ -36,7 +36,7 @@ test('shelves reject empty and duplicate names without changing the existing set
   assert.equal(createShelf(shelves,' 中文阅读 ','cn')[1].name,'中文阅读');assert.equal(shelves.length,1);
 });
 test('preview library survives reload; unavailable or corrupt storage restores independent seed data',()=>{
-  const fallback={version:1,books,shelves:[]},memory=new Map(),storage={getItem:key=>memory.get(key)};
+  const fallback={version:2,books,shelves:[]},memory=new Map(),storage={getItem:key=>memory.get(key)};
   memory.set('library',JSON.stringify({...fallback,books:[{...books[0],shelves:['later'],tags:['cn'],favorite:true,finished:false}]}));
   assert.deepEqual(readLibrary(storage,'library',fallback).books[0].tags,['cn']);
   memory.set('library','{broken');const recovered=readLibrary(storage,'library',fallback);recovered.books.pop();assert.equal(fallback.books.length,3);

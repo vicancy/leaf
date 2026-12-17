@@ -66,30 +66,10 @@ test('saved preferences are bounded and turning enhancement off preserves tuning
   assert.deepEqual(normalizeClarity(null),normalizeClarity('invalid'));
 });
 
-test('legacy preferences retain Original and stroke tuning without treating contrast as a white point', () => {
-  const old={enabled:false,contrast:180,blackWeight:45,sharpness:10};
-  const migrated=normalizeClarity(old);
-  assert.equal(migrated.enabled,false);
-  assert.equal(migrated.strokeWeight,45);
-  assert.equal(migrated.sharpness,10);
-  assert.equal(migrated.whitePoint,normalizeClarity().whitePoint);
-  assert.equal(migrated.textMode,'auto');
-  assert.equal(normalizeClarity({...old,whitePoint:170,strokeWeight:0,textMode:'light'}).strokeWeight,0);
-  assert.equal(Object.hasOwn(old,'strokeWeight'),false);
-});
-
-test('Auto is the default and upgrades either old whole-page mode without losing tuning', () => {
+test('Auto is the default and explicit stroke modes round trip', () => {
   assert.equal(normalizeClarity().textMode,'auto');
   for(const textMode of ['dark','light']){
-    const old={enabled:false,whitePoint:170,textMode,strokeWeight:35,sharpness:10};
-    const migrated=normalizeClarity(old);
-    assert.equal(migrated.textMode,'auto');
-    assert.equal(migrated.enabled,false);
-    assert.equal(migrated.whitePoint,170);
-    assert.equal(migrated.strokeWeight,35);
-    assert.equal(migrated.sharpness,10);
-    assert.deepEqual(normalizeClarity(JSON.parse(JSON.stringify(migrated))),migrated);
-    const override={...migrated,enabled:true,textMode};
-    assert.deepEqual(normalizeClarity(JSON.parse(JSON.stringify(override))),override);
+    const settings={version:2,enabled:false,whitePoint:170,textMode,strokeWeight:35,sharpness:10};
+    assert.deepEqual(normalizeClarity(JSON.parse(JSON.stringify(settings))),settings);
   }
 });

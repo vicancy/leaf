@@ -6,16 +6,7 @@ namespace Leaf.Core;
 public sealed partial class Catalog
 {
     internal long WritebackNow=>_readingClock.GetUtcNow().ToUnixTimeMilliseconds();
-    public bool WritebackEnabled=>NotesEnabled&&Setting("notesAutoWriteback")=="true";
-    internal void CreateWritebackSchema()
-    {
-        lock(_gate)
-        {
-            if(Scalar("SELECT name FROM sqlite_master WHERE name='pdf_writeback_state'") is not null)return;
-            using var tx=_db.BeginTransaction();using var resource=new StreamReader(typeof(Catalog).Assembly.GetManifestResourceStream("Leaf.Core.WritebackSchema.sql")!);Execute(resource.ReadToEnd());
-            Execute("ALTER TABLE pdf_save_jobs ADD COLUMN target_path TEXT NOT NULL DEFAULT '';ALTER TABLE pdf_save_jobs ADD COLUMN backup_path TEXT NOT NULL DEFAULT '';");tx.Commit();
-        }
-    }
+    public bool WritebackEnabled=>Setting("notesAutoWriteback")=="true";
     void QueueWriteback(string document)
     {
         if(!WritebackEnabled)return;
@@ -55,7 +46,7 @@ public sealed partial class Catalog
             if(!WritebackEnabled)return new{state="library_only",message="Saved in Leaf",requestedGeneration="0",completedGeneration="0"};
             bool unpublished=Convert.ToInt32(Scalar("SELECT EXISTS(SELECT 1 FROM annotations a JOIN documents d ON d.id=a.document_id LEFT JOIN pdf_annotation_bindings b ON b.revision_id=d.current_revision_id AND b.annotation_id=a.id WHERE a.document_id=$doc AND a.kind<>'unsupported' AND ((a.deleted_at IS NULL AND (b.published_version IS NULL OR b.published_version<a.version OR b.present=0)) OR (a.deleted_at IS NOT NULL AND b.present=1)))",("$doc",document)))!=0;
             using var q=Command("SELECT requested_generation,completed_generation,state,block_reason,retry_count FROM pdf_writeback_state WHERE document_id=$doc",("$doc",document));using var r=q.ExecuteReader();
-            const string retained="Saved in Leaf · Imported or unconfirmed notes are not in the PDF. Review them or export a copy.";
+            const string retained="Saved in Leaf · Unconfirmed notes are not in the PDF. Review them or export a copy.";
             if(!r.Read())return new{state=unpublished?"library_only":"saved",message=unpublished?retained:"Saved",requestedGeneration="0",completedGeneration="0"};
             string state=r.GetString(2)=="blocked"?"blocked":r.GetInt64(0)==r.GetInt64(1)?unpublished?"library_only":"saved":"saving";
             string? reason=r.IsDBNull(3)?null:r.GetString(3);

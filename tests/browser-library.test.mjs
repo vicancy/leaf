@@ -11,11 +11,11 @@ function storage(t,library){
   t.after(()=>{for(const [key,value]of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
   return values;
 }
-const legacy=()=>({version:1,revision:0,shelves:[],books:[{id:'a',title:'Book',filename:'a.pdf',folder:'Local',tags:[' 中文 ','Reading'],shelves:[],page:1,pages:3,lastOpened:0}]});
+const fixture=()=>({version:2,revision:0,tags:[{id:'t',name:'中文'},{id:'r',name:'Reading'}],shelves:[],books:[{id:'a',title:'Book',filename:'a.pdf',folder:'Local',tags:['t','r'],shelves:[],page:1,pages:3,lastOpened:0}]});
 
-test('legacy tag identities stay stable through progress, metadata save and reload',async t=>{
-  const values=storage(t,legacy()),adapter=new BrowserAdapter(),ids=adapter.library.books[0].tags;
-  assert.equal(adapter.library.version,2);assert.equal(JSON.parse(values.get(libraryKey)).version,1);
+test('tag identities stay stable through progress, metadata save and reload',async t=>{
+  const values=storage(t,fixture()),adapter=new BrowserAdapter(),ids=adapter.library.books[0].tags;
+  assert.equal(adapter.library.version,2);assert.equal(JSON.parse(values.get(libraryKey)).version,2);
   const fresh=new BrowserAdapter();assert.deepEqual(fresh.library.books[0].tags,ids);
   await adapter.progress({...adapter.library.books[0],page:2,lastOpened:123});
   assert.deepEqual(adapter.library.books[0].tags,ids);
@@ -23,11 +23,4 @@ test('legacy tag identities stay stable through progress, metadata save and relo
   const reopened=new BrowserAdapter();assert.equal(reopened.library.version,2);
   assert.deepEqual(reopened.library.books[0].tags,ids);assert.equal(reopened.library.books[0].page,2);
   assert.equal(filterBooks(reopened.library.books,{query:'中文研究 reading'},reopened.library.tags)[0].id,'a');
-});
-
-test('renaming a local tag cannot change metadata already managed by the shared library',async t=>{
-  const values=storage(t,legacy());values.set('leaf-shared-metadata:a','shared-a');
-  const adapter=new BrowserAdapter(),before=values.get(libraryKey),id=adapter.library.books[0].tags[0];
-  await assert.rejects(adapter.commit(renameTag(adapter.library,id,'Changed')),/managed by the shared library/);
-  assert.equal(values.get(libraryKey),before);
 });

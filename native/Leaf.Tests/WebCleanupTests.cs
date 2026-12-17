@@ -14,14 +14,14 @@ internal static class WebCleanupTests
         void Reject(Action action,string label){bool rejected=false;try{action();}catch(Exception e)when(e is ArgumentException or InvalidOperationException){rejected=true;}Check(rejected,label);}
         try
         {
-            using var catalog=new Catalog(Path.Combine(temp,"library.db"));catalog.InitializeWebCatalog();
+            using var catalog=new Catalog(Path.Combine(temp,"library.db"));
             string Add(string folder,string name,string tail="")
             {
                 var path=Path.Combine(temp,folder,name);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.Copy(fixture,path);if(tail.Length>0)File.AppendAllText(path,tail);
                 catalog.Discover([new(path)]);return path;
             }
             string a=Add("原本","中文.pdf"),b=Add("备份","Renamed.pdf"),c=Add("Third","Third.pdf");Add("Other","中文.pdf","\n%different");
-            var keepId=catalog.FindPath(a)!.Id;catalog.Metadata(keepId,["阅读"],[],"reading",true);catalog.Progress(keepId,2,3,true);
+            var keepId=catalog.FindPath(a)!.Id;catalog.SetMetadata(keepId,["阅读"],[],"reading",true);catalog.SetPage(keepId,2);
             var bin=Path.Combine(temp,"recycled");Directory.CreateDirectory(bin);
             using var session=new WebCleanupSession(catalog,path=>{if(path==c)throw new IOException("Synthetic locked file");File.Move(path,Path.Combine(bin,Path.GetFileName(path)));});
             var scan=await session.ScanAsync();

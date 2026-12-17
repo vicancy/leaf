@@ -12,7 +12,8 @@ const entries = [
   ['light', 'An afternoon of light', 'Observations from a window', 'Downloads', [], ['Photography'], 'ochre', 0, 'samples/light.pdf'],
   ['space', 'Making room', 'On keeping what matters', 'Downloads', ['reading-list'], ['Design'], 'stone', 0, 'samples/space.pdf'],
 ];
-const seed = { version:1, shelves:[{id:'reading-list',name:'Reading list'},{id:'inspiration',name:'Inspiration'},{id:'reference',name:'Reference'}], books:entries.map(([id,title,subtitle,folder,shelves,tags,cover,page,url], i) => ({id,title,subtitle,folder,shelves,tags,cover,page,url,filename:`${title}.pdf`,pages:2,favorite:i===0||i===2,finished:false,added:100-i,lastOpened:page ? 100-i : 0,source:'sample'})) };
+const tags=[...new Set(entries.flatMap(entry=>entry[5]))].map(name=>({id:name,name}));
+const seed = { version:2, tags, shelves:[{id:'reading-list',name:'Reading list'},{id:'inspiration',name:'Inspiration'},{id:'reference',name:'Reference'}], books:entries.map(([id,title,subtitle,folder,shelves,tags,cover,page,url], i) => ({id,title,subtitle,folder,shelves,tags,cover,page,url,filename:`${title}.pdf`,pages:2,favorite:i===0||i===2,finished:false,added:100-i,lastOpened:page ? 100-i : 0,source:'sample'})) };
 
 function database() {
   return new Promise((resolve,reject) => {

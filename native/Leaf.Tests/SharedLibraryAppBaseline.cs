@@ -14,10 +14,7 @@ internal static class SharedLibraryAppBaseline
             catalog.Discover(files);
         }
         fixture.AssertIsolated(fixture.CurrentDatabase);
-        string profile=Environment.GetEnvironmentVariable("LEAF_BASELINE_PROFILE")??"AppOnly";bool shared=profile is "Bookmarks" or "Library" or "NotesWriteback";
-        if(shared){await using(var host=new Leaf.Core.LegacyLibraryHost(new(fixture.Root,fixture.PdfRoot,null),_=>{})){}Leaf.Core.BookmarkMigration.Prepare(fixture.Root);Leaf.Core.BookmarkMigration.Activate(fixture.Root);}
-        if(profile is "Library" or "NotesWriteback"){Leaf.Core.LibraryMigration.Prepare(fixture.Root);Leaf.Core.LibraryMigration.Activate(fixture.Root);}
-        if(profile=="NotesWriteback"){Leaf.Core.NotesMigration.Prepare(fixture.Root);Leaf.Core.NotesMigration.Activate(fixture.Root);Leaf.Core.NotesMigration.EnableWriteback(fixture.Root);}
+        const string profile="NotesExport";
         var results=new List<object>();
         for(int i=0;i<6;i++)
         {

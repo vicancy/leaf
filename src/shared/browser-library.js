@@ -11,13 +11,6 @@ export async function storedFile(id,value) {
   try{return await new Promise((resolve,reject)=>{const tx=db.transaction('files',value===undefined?'readonly':'readwrite'),request=value===undefined?tx.objectStore('files').get(id):tx.objectStore('files').put(value,id);tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('File storage was interrupted.'));});}finally{db.close();}
 }
 const digest=async file=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-async function originalDigest(id){
-  const saved=await storedFile('source-'+id);if(saved)return saved.sha256;
-  const file=await storedFile(id);if(!file)return;
-  const sha256=await digest(file);
-  // Keep source identity separate from cached PDF bytes, which Notes can change.
-  await storedFile('source-'+id,{sha256});return sha256;
-}
 export class BrowserAdapter {
   kind='extension';
   constructor(){
@@ -37,22 +30,13 @@ export class BrowserAdapter {
   }
   ready(){if(this.initialError)this.onStatus?.(this.initialError);}
   async commit(next){
-    for(const old of this.library.books)if(localStorage.getItem('leaf-shared-metadata:'+old.id)){
-      const current=next.books.find(b=>b.id===old.id);const fields=(b,library)=>b&&[b.title,b.tags.map(id=>library.tags.find(tag=>tag.id===id)?.name),b.shelves,b.favorite,b.finished];
-      if(JSON.stringify(fields(old,this.library))!==JSON.stringify(fields(current,next)))throw new Error('This metadata is managed by the shared library. Open Shared library to edit it.');
-    }
     const revision=this.library.revision||0;
     const perform=()=>{const current=ensureTagCatalog(readLibrary(localStorage,libraryKey,empty));if((current.revision||0)!==revision){this.library=ensureTagCatalog(current);this.onChange?.();throw new Error('The library changed in another tab. Please try again.');}next={...next,books:next.books.map(book=>{const saved=current.books.find(value=>value.id===book.id);return saved?{...book,page:saved.page,pages:saved.pages,lastOpened:saved.lastOpened}:book;}),revision:(current.revision||0)+1};localStorage.setItem(libraryKey,JSON.stringify(next));this.library=next;};
     if(navigator.locks)await navigator.locks.request('leaf-library-write',perform);else perform();
   }
   async import(file,sourceUrl=null,handle=null){
-    const hash=await digest(file),legacyId=sourceUrl?'url-'+sourceUrl:`file-${file.name}-${file.size}-${file.lastModified}`;
-    let id=legacyId+':sha256:'+hash;
-    // Legacy identities use the original source fingerprint even after saving
-    // annotations. Other source revisions retain their own drafts and bookmarks.
-    if(this.library.books.some(book=>book.id===legacyId)){
-      if(await originalDigest(legacyId)===hash)id=legacyId;
-    }
+    const hash=await digest(file),sourceId=sourceUrl?'url-'+sourceUrl:`file-${file.name}-${file.size}-${file.lastModified}`;
+    const id=sourceId+':sha256:'+hash;
     let book=this.library.books.find(book=>book.id===id);
     // Reopening the same source revision retains its locally saved PDF Notes.
     if(!book||!await storedFile(id))await storedFile(id,file);
@@ -62,23 +46,19 @@ export class BrowserAdapter {
   }
   async open(book){const file=await storedFile(book.id);if(!file)throw new Error('This PDF is no longer stored here. Open the file again.');return new Uint8Array(await file.arrayBuffer());}
   draft(id){try{const value=JSON.parse(localStorage.getItem('leaf-draft-'+id));return Array.isArray(value)?value:[];}catch{return [];}}
-  saveDraft(id,marks){if(localStorage.getItem('leaf-shared-notes:'+id))throw new Error('These Notes are managed by the shared library. Open Shared library to edit them.');localStorage.setItem('leaf-draft-'+id,JSON.stringify(marks));}
-  notesManaged(id){return !!localStorage.getItem('leaf-shared-notes:'+id);}
+  saveDraft(id,marks){localStorage.setItem('leaf-draft-'+id,JSON.stringify(marks));}
   bookmarks(id){return readStoredBookmarks(localStorage,'leaf-bookmarks-'+id);}
-  saveBookmarks(id,items){if(localStorage.getItem('leaf-shared-bookmarks:'+id))throw new Error('These bookmarks are managed by the shared library. Open Shared library to edit them.');writeStoredBookmarks(localStorage,'leaf-bookmarks-'+id,items);}
-  async progress(book){if(!book||localStorage.getItem('leaf-shared-metadata:'+book.id))return;const position={page:book.page,pages:book.pages,lastOpened:book.lastOpened};const perform=()=>{const current=ensureTagCatalog(readLibrary(localStorage,libraryKey,empty)),next={...current,books:current.books.map(value=>value.id===book.id?{...value,...position}:value)};localStorage.setItem(libraryKey,JSON.stringify(next));this.library=next;};if(navigator.locks)await navigator.locks.request('leaf-library-write',perform);else perform();}
+  saveBookmarks(id,items){writeStoredBookmarks(localStorage,'leaf-bookmarks-'+id,items);}
+  async progress(book){if(!book)return;const position={page:book.page,pages:book.pages,lastOpened:book.lastOpened};const perform=()=>{const current=ensureTagCatalog(readLibrary(localStorage,libraryKey,empty)),next={...current,books:current.books.map(value=>value.id===book.id?{...value,...position}:value)};localStorage.setItem(libraryKey,JSON.stringify(next));this.library=next;};if(navigator.locks)await navigator.locks.request('leaf-library-write',perform);else perform();}
   settings(){return showBrowserSettings();}
   async openInBrowser(){if(!this.sourceUrl)return;const result=await chrome.runtime.sendMessage({type:'open-native',source:this.sourceUrl});if(!result?.ok)throw new Error(result?.error||'Could not open the browser reader.');}
   async saveOriginal(book,reader){
-    if(this.notesManaged(book.id))throw new Error('This PDF uses shared Notes. Open Shared library to save its original.');
     if(!('showSaveFilePicker'in window))throw new Error('Use Save copy to download this PDF in your browser.');
     const saved=await storedFile('handle-'+book.id);
     let handle=saved?.handle;
     if(handle&&(await handle.queryPermission({mode:'readwrite'}))!=='granted'&&(await handle.requestPermission({mode:'readwrite'}))!=='granted')throw new Error('Write access was not granted. Use Save copy instead.');
     if(!handle)handle=await showSaveFilePicker({suggestedName:book.filename,types:[{description:'PDF documents',accept:{'application/pdf':['.pdf']}}]});
     if(saved){const current=await handle.getFile();if(current.size!==saved.size||current.lastModified!==saved.lastModified)throw new Error('This file changed outside Leaf. Save a copy to keep both versions.');}
-    // A legacy book may be opened from the library and saved before reimporting.
-    await originalDigest(book.id);
     const bytes=await reader.export(),stream=await handle.createWritable();
     try{await stream.write(bytes);await stream.close();}catch(error){await stream.abort().catch(()=>{});throw error;}
     const file=await handle.getFile();

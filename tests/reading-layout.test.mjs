@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitScale, clampPage, wheelPixels, wheelZoomScale, createPageTurnGesture } from '../src/reading-layout.js';
+import { fitScale, clampPage, readingPercent, wheelPixels, wheelZoomScale, createPageTurnGesture } from '../src/reading-layout.js';
+
+test('reading progress follows the current page and reaches 100 only on the last page',()=>{
+  for(const [page,total,expected] of [[1,3,33],[2,3,67],[3,3,100],[1,1,100],[998,999,99],[999,999,100],[20,3,100],[-2,4,25],['bad',4,25],[1,0,0],[1,Infinity,0]]){
+    assert.equal(readingPercent(page,total),expected);
+  }
+});
 
 test('fit width fills wide and narrow viewports without the old zoom caps', () => {
   const page = { width: 600, height: 900 };

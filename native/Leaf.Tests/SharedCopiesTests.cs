@@ -22,8 +22,8 @@ internal static class SharedCopiesTests
         string Hash(string path)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
         async Task Reject(Func<Task> work,string label){bool rejected=false;try{await work();}catch(Exception e)when(e is InvalidOperationException or ArgumentException or ProtocolException){rejected=true;}Check(rejected,label);}
         AnnotationWrite PdfNote(string id,string comment)=>new(id,0,"note",new(Point:[100,400]),comment,"","#315bdc");
-        async Task<LegacyLibraryHost> Host(string name){var host=new LegacyLibraryHost(new(Path.Combine(area,name),null,null),_=>throw new Exception("Linking must never recycle a PDF."));host.Catalog.SetSetting("notesAutoWriteback","false");await Task.CompletedTask;return host;}
-        string Add(LegacyLibraryHost host,string relative,byte[] bytes){string path=Path.Combine(host.Catalog.DataDirectory,relative);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllBytes(path,bytes);host.Catalog.Discover([new(path)]);return host.Catalog.FindPath(path)!.Id;}
+        async Task<LibraryHost> Host(string name){var host=new LibraryHost(new(Path.Combine(area,name),null,null),_=>throw new Exception("Linking must never recycle a PDF."));host.Catalog.SetSetting("notesAutoWriteback","false");await Task.CompletedTask;return host;}
+        string Add(LibraryHost host,string relative,byte[] bytes){string path=Path.Combine(host.Catalog.DataDirectory,relative);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllBytes(path,bytes);host.Catalog.Discover([new(path)]);return host.Catalog.FindPath(path)!.Id;}
         JsonElement Command(Catalog c,SharedClient client,string method,string document,string id,object? changes=null)
         {
             var value=method=="annotation.create"?Json(new{operationId=Guid.NewGuid().ToString("N"),writerEpoch=client.WriterEpoch,documentId=document,id,revisionId=c.HeadRevision(document)!.RevisionId,pageIndex=0,kind="note",comment=id,excerpt="",color="#315bdc",geometry=new AnnotationGeometry(Point:[150,450])}):Json(new{operationId=Guid.NewGuid().ToString("N"),writerEpoch=client.WriterEpoch,documentId=document,id,expectedVersion=c.Annotations(document).Single(n=>n.Id==id).Version,changes});
@@ -31,17 +31,14 @@ internal static class SharedCopiesTests
         }
         try
         {
-            string migration=Path.Combine(area,"migration");Directory.CreateDirectory(migration);string migrationId;
-            string navigation=Path.Combine(migration,"navigation.pdf");File.WriteAllBytes(navigation,NavigationPdf());
-            using(var legacy=new Catalog(Path.Combine(migration,"library.db")))
-            {legacy.InitializeWebCatalog();legacy.Discover([new(navigation)]);migrationId=legacy.FindPath(navigation)!.Id;legacy.SetSetting("webDraft:"+migrationId,Json(new{id=migrationId,marks=Array.Empty<object>(),version="old",size=0}).GetRawText());}
-            await using(var adopted=new LegacyLibraryHost(new(migration,null,null),_=>{})){}
-            BookmarkMigration.Prepare(migration);BookmarkMigration.Activate(migration);LibraryMigration.Prepare(migration);LibraryMigration.Activate(migration);
-            var prepared=NotesMigration.Prepare(migration);Check(prepared.Unresolved==0,"An empty legacy draft is not turned into an annotation conflict during upgrade");NotesMigration.Activate(migration);
-            await using(var upgraded=new LegacyLibraryHost(new(migration,null,null),_=>{}))
+            await using(var navigationHost=await Host("navigation"))
             {
-                var c=upgraded.Catalog;c.EnsureAnnotations(c.CaptureRevision(migrationId));
-                Check(c.Annotations(migrationId).Count==0,"PDF hyperlinks and empty popup containers are not imported as unsupported reading notes");
+                var c=navigationHost.Catalog;
+                string navigation=Path.Combine(c.DataDirectory,"navigation.pdf");
+                File.WriteAllBytes(navigation,NavigationPdf());
+                c.Discover([new(navigation)]);
+                c.EnsureAnnotations(c.CaptureRevision(c.FindPath(navigation)!.Id));
+                Check(c.Annotations(c.FindPath(navigation)!.Id).Count==0,"PDF hyperlinks and empty popup containers are not imported as unsupported reading notes");
                 using var pdf=new PdfDocument(navigation);Check(pdf.ReadCanonicalAnnotations().Select(a=>a.Subtype).Order().SequenceEqual([2,16]),"Navigation and popup objects remain intact in the source PDF");
             }
             string primary,pathBackup;
@@ -51,7 +48,7 @@ internal static class SharedCopiesTests
                 primary=Add(host,"Books/main.pdf",bytes);string other=Add(host,"Downloads/copy.pdf",bytes),third=Add(host,"Backup/copy.pdf",bytes);
                 foreach(string id in new[]{primary,other,third})c.EnsureAnnotations(c.CaptureRevision(id));
                 var client=c.OpenSharedClient("App");Command(c,client,"annotation.create",primary,"main-only");Command(c,client,"annotation.create",other,"copy-only");
-                using(var db=SharedLibraryFixtures.Open(Path.Combine(c.DataDirectory,NotesMigration.StoreName)))
+                using(var db=SharedLibraryFixtures.Open(Path.Combine(c.DataDirectory,LibraryStore.StoreName)))
                 {
                     SharedLibraryFixtures.Execute(db,"INSERT INTO tags VALUES('t1','Research','research',3226588,1);INSERT INTO document_tags VALUES($doc,'t1');INSERT INTO shelves VALUES('s1','Books','books',1);INSERT INTO document_shelves VALUES($doc,'s1');UPDATE documents SET favorite=1 WHERE id=$doc",("$doc",other));
                     SharedLibraryFixtures.Execute(db,"INSERT INTO reading_state VALUES($doc,$rev,1,0.3,'test',1,100,200,200)",("$doc",other),("$rev",c.HeadRevision(other)!.RevisionId));
@@ -86,10 +83,10 @@ internal static class SharedCopiesTests
                 using(var saved=new PdfDocument(paths[0]))Check(saved.ReadCanonicalAnnotations().Count==5,"The main PDF contains the unified annotations exactly once");
                 string moved=paths[0]+".temporarily-missing";File.Move(paths[0],moved);
                 var fallback=c.CaptureRevision(primary);using(var reader=new WebPdfSession(c)){var opened=Json(reader.Open(primary,source:fallback.Bytes,sourceVersion:fallback.SourceVersion));Check(opened.GetProperty("numPages").GetInt32()>0,"A linked book remains readable from its verified snapshot when the main PDF is missing");}File.Move(moved,paths[0]);
-                using(var db=SharedLibraryFixtures.Open(Path.Combine(c.DataDirectory,NotesMigration.StoreName)))
+                using(var db=SharedLibraryFixtures.Open(Path.Combine(c.DataDirectory,LibraryStore.StoreName)))
                 {using var q=db.CreateCommand();q.CommandText="PRAGMA foreign_key_check";using var r=q.ExecuteReader();Check(!r.Read(),"Shared locations, annotations and historical save references preserve database constraints");}
             }
-            await using(var host=new LegacyLibraryHost(new(Path.Combine(area,"exact"),null,null),_=>{}))
+            await using(var host=new LibraryHost(new(Path.Combine(area,"exact"),null,null),_=>{}))
             {
                 var c=host.Catalog;c.SetSetting("notesAutoWriteback","false");c.Discover([new(pathBackup)]);
                 Check(c.FindPath(pathBackup)!.Id==primary&&c.Annotations(primary).Any(n=>n.Comment=="after-link"),"Shared records and backup routing survive a library restart and direct file discovery");

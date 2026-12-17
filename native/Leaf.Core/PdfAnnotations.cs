@@ -74,14 +74,17 @@ public sealed partial class PdfDocument
         {
             if(ReadOnly)throw new InvalidOperationException(ReadOnlyReason+" cannot be modified.");
             if(notes.Count>10000||notes.Select(n=>n.Id).Distinct(StringComparer.Ordinal).Count()!=notes.Count)throw new ArgumentException("Invalid annotation snapshot.");
-            var originals=ReadCanonicalAnnotations();var removals=new HashSet<RemovedNote>();
+            // Validate against the exact bytes we will edit. Rendering may generate
+            // in-memory annotation appearances and change the live document's fingerprint.
+            using var output=new PdfDocument(_source);
+            var originals=output.ReadCanonicalAnnotations();var removals=new HashSet<RemovedNote>();
             foreach(var binding in replace)
             {
                 var candidates=originals.Where(a=>a.PageIndex==binding.PageIndex&&a.Fingerprint==binding.Fingerprint&&a.Nm==binding.Nm).ToArray();
                 if(candidates.Length!=1||candidates[0].Kind=="unsupported"||!removals.Add(new(binding.PageIndex+1,candidates[0].IndexHint)))throw new InvalidDataException("The original PDF annotation is missing or ambiguous.");
             }
             if(originals.Any(a=>!removals.Contains(new(a.PageIndex+1,a.IndexHint))&&notes.Any(n=>n.Id==a.Nm)))throw new InvalidDataException("An annotation name already belongs to another PDF object.");
-            using var output=new PdfDocument(_source);output.RemoveAnnotations(removals.ToArray());
+            output.RemoveAnnotations(removals.ToArray());
             foreach(var note in notes)output.AddCanonicalAnnotation(note);
             return output.SerializePdf();
         }

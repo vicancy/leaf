@@ -8,6 +8,7 @@ const root=resolve(import.meta.dirname,'../../src'),dist=resolve(root,'../dist')
 async function maintenanceHost(page,handle,capabilities={fileIndex:true,duplicateCleanup:true}){
   const library={version:2,revision:0,total:0,counts:{total:0,recent:0,favorites:0},folders:[],tags:[],shelves:[],books:[]};
   await page.exposeBinding('desktopRequest',(_,message)=>{
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
     if(message.method==='library.init')return {library,capabilities};
     if(message.method==='library.search')return library;
     if(message.method==='window.regions')return {captionInset:144};
@@ -47,7 +48,7 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
   await page.addInitScript(()=>localStorage.setItem('leaf-page-clarity:open',JSON.stringify({enabled:false})));
   await page.exposeBinding('metadataRequest',(_,message)=>{
     const {method,params:p}=message;
-    if(method==='library.init')return {library,libraryId:'filtered-reader',capabilities:{sharedBookmarks:true,sharedLibrary:true}};
+    if(method==='library.init')return {library,libraryId:'filtered-reader',capabilities:{}};
     // Once removed from Study, this document is absent both from that filter
     // and from the default page (other readers can have more recent documents).
     if(method==='library.search'){
@@ -57,7 +58,9 @@ for(const failRefresh of [false,true])test(`reader metadata remains editable aft
     if(method==='library.book')return {...book,page:1};
     if(method==='client.open')return {token:'test',writerEpoch:'test'};
     if(method==='bookmark.list')return {items:[],nextPage:null};
-    if(['migration.review','pdf.text','pdf.notes','draft.read'].includes(method))return [];
+    if(method==='annotation.list')return {items:[],after:null};
+    if(method==='pdf.writeback-status')return {state:'saved',message:'Saved'};
+    if(method==='pdf.text')return [];
     if(method==='pdf.open')return {session:'open',revisionId:'revision',numPages:2,sizes:[{width:400,height:500},{width:400,height:500}],outline:[],fileVersion:'1',fileSize:100,readOnly:false};
     if(method==='reading.activate')return {leaseId:'lease',pageIndex:0};
     if(method==='reading.update'){latestPage=p.pageIndex+1;return {accepted:true};}
@@ -112,12 +115,12 @@ for(const failure of ['pdf.open','annotation.list'])test(`reader session: ${fail
   await page.route('https://leaf.test/render/**',route=>route.fulfill({contentType:'image/png',body:createCanvas(400,500).toBuffer('image/png')}));
   await page.exposeBinding('sessionRequest',async(_,message)=>{
     const {method,params:p}=message;
-    if(method==='library.init')return {library,libraryId:'session-test',capabilities:{sharedBookmarks:true,sharedLibrary:true,sharedNotes:true}};
+    if(method==='library.init')return {library,libraryId:'session-test',capabilities:{}};
     if(method==='library.search')return library;
     if(method==='library.cover')return null;
     if(method==='client.open')return {token:'test',writerEpoch:'test'};
     if(method==='bookmark.list')return {items:[],nextPage:null};
-    if(method==='migration.review'||method==='pdf.text'||method==='pdf.notes')return [];
+    if(method==='pdf.text')return [];
     if(method===failure&&(p.id==='B'||p.documentId==='B')&&reject)throw new Error('Injected document switch failure');
     if(method==='annotation.list')return {items:[],after:null};
     if(method==='pdf.writeback-status')return {state:'saved',message:'Saved in Leaf'};
@@ -204,35 +207,19 @@ test('maintenance: desktop capabilities expose cleanup and index actions without
   expect(calls.some(call=>call.method==='settings.open')).toBe(false);
 });
 
-test('layout: settings and import actions stay separated, and long dialog actions wrap',async({page})=>{
+test('layout: settings and opening dialogs fit narrow screens',async({page})=>{
   await page.goto('https://leaf.test/index.html');
   await page.evaluate(async()=>{
     const {showIndexSettings}=await import('/shared/library-maintenance.js');
-    const {showLibraryImportReview}=await import('/shared/bookmark-import.js');
-    await showIndexSettings({read:async()=>({scope:'computer',connected:false,running:false,roots:['C:/Books/中文阅读与研究/Research papers and collected documents'],excluded:[],error:'Fast indexing needs Windows permission. Existing books remain available.'}),reviewImports:()=>showLibraryImportReview({bridge:{call:async(method,p)=>method==='migration.review'?(p.offset?[]:[{namespace:'library-metadata',legacyId:'reading',status:'unresolved',reason:'The prior reading position has no verified source page.',rawJson:'{"page":2}',rawLength:10}]):{}},command:async()=>({})})});
+    await showIndexSettings({read:async()=>({scope:'computer',connected:false,running:false,roots:['C:/Books/中文阅读与研究/Research papers and collected documents'],excluded:[],error:'Fast indexing needs Windows permission. Existing books remain available.'})});
   });
   const settings=page.getByRole('dialog',{name:'Library settings'});
   for(const width of [1000,700,375]){
     await page.setViewportSize({width,height:900});
-    const indexing=await settings.getByRole('button',{name:'Enable fast indexing'}).boundingBox(),imports=await settings.getByRole('button',{name:'Review library imports'}).boundingBox();
-    expect(imports.y-indexing.y-indexing.height).toBeGreaterThanOrEqual(24);
     expect(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   }
   await page.setViewportSize({width:700,height:960});
   await settings.screenshot({path:'.qa/layout-settings.png'});
-  await settings.getByRole('button',{name:'Review library imports'}).click();
-  const imports=page.getByRole('dialog',{name:'Library imports'});
-  await imports.locator('.import-review-item>summary').click();await imports.getByRole('button',{name:'Compare changes'}).click();
-  for(const width of [700,375]){
-    await page.setViewportSize({width,height:960});
-    expect(await imports.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-    const buttons=await imports.locator('.import-review-actions button').evaluateAll(elements=>elements.map(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
-    for(let i=0;i<buttons.length;i++)for(let j=i+1;j<buttons.length;j++){
-      const a=buttons[i],b=buttons[j];expect(Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom,a.top-b.bottom)).toBeGreaterThanOrEqual(8);
-    }
-  }
-  await imports.screenshot({path:'.qa/layout-imports-narrow.png'});
-  await imports.getByRole('button',{name:'Done',exact:true}).click();await expect(settings.getByRole('button',{name:'Review library imports'})).toBeFocused();
   await settings.getByRole('button',{name:'Close',exact:true}).click();
   await page.evaluate(async()=>{
     window.chrome={runtime:{id:'layout-test',sendMessage:async()=>({ok:true,value:{autoOpenWeb:false,autoOpenLocal:false,webGranted:false,fileGranted:false,fileAccess:false}})}};
@@ -451,7 +438,7 @@ test('maintenance: shared records link sixty groups once and require explicit co
     if(method==='copies.apply'){linkRequest=params;return {linked:groups.map(g=>g.files[0].id),failed:[],cancelled:false};}
     if(method==='copies.history')return [{preview:{title:'Book 0'},states:[{book:{path:'D:\\Backup\\Book 0.pdf',page:2,status:'reading',favorite:true,tags:['Research'],shelves:[]},notes:[{pageIndex:0,kind:'note',comment:'Original <version>',deleted:true}],bookmarks:[]}]}];
     return true;
-  },{fileIndex:true,duplicateCleanup:true,sharedNotes:true,sharedBookmarks:true});
+  },{fileIndex:true,duplicateCleanup:true,automaticPdf:true});
   await page.getByRole('button',{name:'Find duplicates',exact:true}).click();await page.getByRole('button',{name:'Share reading records…'}).click();
   const dialog=page.getByRole('dialog',{name:'Share reading records'});
   await expect(dialog.getByRole('button',{name:'Review 0 books'})).toBeDisabled();
@@ -481,7 +468,7 @@ test('maintenance: annotated-copy comparison is opt-in and blocked groups remain
     if(method==='copies.scan'){calls.push(params.includeAnnotated);return {id:'pages',groups:params.includeAnnotated?[group]:[],skipped:[]};}
     if(method==='copies.review')return {id:'blocked',plans:[],skipped:[{path:'C:\\Books\\Book.pdf',reason:'Review this book’s imported data before sharing its record.'}]};
     return true;
-  },{fileIndex:true,duplicateCleanup:true,sharedNotes:true,sharedBookmarks:true});
+  },{fileIndex:true,duplicateCleanup:true,automaticPdf:true});
   await page.getByRole('button',{name:'Find duplicates',exact:true}).click();await page.getByRole('button',{name:'Share reading records…'}).click();
   const dialog=page.getByRole('dialog',{name:'Share reading records'});
   await expect(dialog.getByRole('button',{name:'Review 0 books'})).toBeDisabled();
@@ -537,17 +524,18 @@ test('development: styles update in place and code reload waits for edits and su
   await expect.poll(()=>page.evaluate(()=>devTest.status)).toContain('Draft write failed');expect(await page.evaluate(()=>devTest.reloaded)).toBe(1);
 });
 
-for(const sharedNotes of [false,true])test(`development: desktop code reload restores the PDF, page, ${sharedNotes?'shared note':'draft'} and library query`,async({page})=>{
+test('development: desktop code reload restores the PDF, page, shared note and library query',async({page})=>{
   const book={id:'dev-book',title:'Reading',filename:'reading.pdf',folder:'C:/Books',tags:[],shelves:[],page:1,pages:2,lastOpened:0,favorite:false,finished:false,source:'desktop'};
   const library={version:2,revision:0,total:1,counts:{total:1,recent:0,favorites:0},folders:[],tags:[],shelves:[],books:[book]};
   const marks=[{id:'note',page:2,type:'note',point:[.3,.3],comment:'Keep this thought',color:'#e3b552'}];let saved=structuredClone(marks),starts=0,holdDraft=false,releaseDraft,caption;
   const {createCanvas}=await import('@napi-rs/canvas'),pageImage=createCanvas(400,500).toBuffer('image/png');
   await page.route('https://leaf.test/render/**',route=>route.fulfill({contentType:'image/png',body:pageImage}));
   await page.exposeBinding('developmentRequest',async(_,message)=>{
-    if(message.method==='library.init'){starts++;return {library,development:true,initialBook:null,capabilities:sharedNotes?{sharedBookmarks:true,sharedNotes:true}:{}};}
-    if(message.method==='client.open')return {token:'development',writerEpoch:'development'};
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
+    if(message.method==='library.init'){starts++;return {library,development:true,initialBook:null,capabilities:{}};}
     if(message.method==='bookmark.list')return {items:[],nextPage:null};
-    if(message.method==='migration.review')return message.params.offset?[]:[{namespace:'library-metadata',legacyId:'dev-book',status:'unresolved',reason:'The prior reading position has no verified source page.',rawJson:'{"page":2}',rawLength:10}];
+    if(message.method==='reading.activate')return {leaseId:'dev',pageIndex:book.page-1};
+    if(message.method==='reading.update'){book.page=message.params.pageIndex+1;return {accepted:true};}
     if(message.method==='annotation.list')return {items:saved.map(mark=>({...mark,version:1,pageIndex:mark.page-1,kind:mark.type,geometry:{point:mark.point}})),after:null};
     if(message.method==='annotation.update'){
       if(holdDraft){holdDraft=false;await new Promise(resolve=>releaseDraft=resolve);}
@@ -559,10 +547,7 @@ for(const sharedNotes of [false,true])test(`development: desktop code reload res
     if(message.method==='library.cover')return null;
     if(message.method==='pdf.open')return {session:'reading-session',revisionId:'revision',numPages:2,sizes:[{width:400,height:500},{width:400,height:500}],outline:[],fileVersion:'1',fileSize:100,readOnly:false};
     if(message.method==='pdf.text')return [];
-    if(message.method==='pdf.notes')return [];
     if(message.method==='window.regions'){caption=message.params;return true;}
-    if(message.method==='draft.read')return saved;
-    if(message.method==='draft.write'){expect(sharedNotes).toBe(false);if(holdDraft){holdDraft=false;await new Promise(resolve=>releaseDraft=resolve);}saved=message.params.marks;return true;}
     return true;
   });
   await page.addInitScript(()=>{let receive;window.chrome={webview:{addEventListener:(name,fn)=>receive=fn,postMessage:message=>window.developmentRequest(message).then(value=>receive({data:{id:message.id,ok:true,value}}))}};window.emitDevelopmentChange=paths=>receive({data:{event:'development-changed',paths}});});
@@ -571,22 +556,17 @@ for(const sharedNotes of [false,true])test(`development: desktop code reload res
   await expect.poll(()=>caption?.height).toBe(52);
   const saveButton=await page.locator('#export-pdf').boundingBox();expect(saveButton.x+saveButton.width).toBeLessThanOrEqual(1280-150);
   holdDraft=true;
-  if(sharedNotes){await page.locator('.note-pin').click();await page.locator('#note-text').fill('Keep the latest 中文 thought');}
+  {await page.locator('.note-pin').click();await page.locator('#note-text').fill('Keep the latest 中文 thought');}
   await page.evaluate(()=>emitDevelopmentChange(['shared/workspace.js']));
   await expect.poll(()=>!!releaseDraft).toBe(true);expect(starts).toBe(1);releaseDraft();
   await expect(page).toHaveURL(/leaf-dev=/);await expect.poll(()=>starts).toBe(2);
   await expect(page.locator('#reader-title')).toHaveText('Reading');await expect(page.locator('#page-number')).toHaveValue('2');
-  await expect(page.locator('#library-search')).toHaveValue('Reading');expect(saved).toEqual(sharedNotes?[{...marks[0],comment:'Keep the latest 中文 thought'}]:marks);
-  if(sharedNotes){
+  await expect(page.locator('#library-search')).toHaveValue('Reading');expect(saved).toEqual([{...marks[0],comment:'Keep the latest 中文 thought'}]);
+  {
     await page.locator('#toggle-reader-sidebar').click();await page.locator('#reader-panel').selectOption('bookmarks');
-    await expect(page.locator('#bookmarks-list pre')).toHaveCount(0);await expect(page.locator('#bookmarks-import-review')).toBeVisible();
     await page.locator('#bookmarks-list .notes-empty').evaluate(el=>window.bookmarkEmpty=el);
     await page.locator('#close-reader-sidebar').click();await page.locator('#toggle-reader-sidebar').click();
     expect(await page.locator('#bookmarks-list .notes-empty').evaluate(el=>el===window.bookmarkEmpty)).toBe(true);
-    await page.locator('#bookmarks-import-review').click();await expect(page.locator('.import-review-dialog')).toBeVisible();
-    await page.locator('.import-review-item>summary').click();await page.locator('.import-original>summary').click();await expect(page.locator('.import-review-dialog pre')).toContainText('"page":2');
-    expect(await page.locator('.import-review-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-    await page.locator('.import-review-dialog').getByRole('button',{name:'Done',exact:true}).click();
     await page.locator('#close-reader-sidebar').click();await page.locator('.note-pin').click();await expect(page.locator('#note-text')).toHaveValue('Keep the latest 中文 thought');
   }
 });
@@ -616,6 +596,8 @@ test('desktop bridge ignores stale search responses and sends metadata changes w
   const makeLibrary=(title='A book')=>({version:2,revision:0,total:1,counts:{total:812,recent:1,favorites:0},folders:[{path:'C:/Books',count:812}],tags:[{id:'t',name:'阅读',color:'#e9e1ce'}],shelves:[{id:'s',name:'Reading list',count:1}],books:[{id:'b',title,filename:'book.pdf',folder:'C:/Books',tags:[],shelves:['s'],page:1,pages:2,lastOpened:0,favorite:false,finished:false,cover:'sand',source:'desktop'}]});
   await page.exposeBinding('desktopRequest',async(_,message)=>{
     calls.push(message);
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
+    if(message.method==='membership.add')return {ok:true,value:{present:true}};
     if(message.method==='library.init')return {library:makeLibrary()};
     if(message.method==='library.search'){if(message.params.query==='slow')await new Promise(resolve=>setTimeout(resolve,250));return makeLibrary(message.params.query||'A book');}
     return true;
@@ -626,9 +608,9 @@ test('desktop bridge ignores stale search responses and sends metadata changes w
   await page.locator('#library-search').fill('slow');await page.locator('#library-search').fill('latest');
   await expect(page.locator('[data-open]')).toContainText('latest');
   await page.locator('[data-control="tags-b"]').click();await page.getByRole('checkbox',{name:'阅读',exact:true}).click();
-  await expect.poll(()=>calls.filter(call=>call.method==='library.commit').length).toBe(1);
-  const patch=calls.find(call=>call.method==='library.commit').params;
-  expect(patch.books).toEqual([{id:'b',tags:['t'],shelves:['s'],favorite:false,finished:false}]);expect(JSON.stringify(patch)).not.toContain('C:/Books');
+  await expect.poll(()=>calls.filter(call=>call.method==='membership.add').length).toBe(1);
+  const patch=calls.find(call=>call.method==='membership.add').params;
+  expect(patch).toMatchObject({documentId:'b',kind:'tag',targetId:'t'});expect(JSON.stringify(patch)).not.toContain('C:/Books');
 });
 
 test('desktop folders keep single-line labels, quiet actions and saved navigation',async({page})=>{
@@ -640,6 +622,7 @@ test('desktop folders keep single-line labels, quiet actions and saved navigatio
     {path:'C:/书库/Reading notes',count:3},
   ]};
   await page.exposeBinding('desktopRequest',(_,message)=>{
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
     if(message.method==='library.init')return {library,capabilities:{fileIndex:true,duplicateCleanup:true}};
     if(message.method==='library.search'){queries.push(message.params);return library;}
     return null;
@@ -686,6 +669,7 @@ test('desktop covers load only visible books and unavailable images leave no bla
   const books=Array.from({length:40},(_,i)=>({id:'b'+i,title:'中文阅读 Book '+i,filename:'book.pdf',folder:'C:/Books',tags:[],shelves:[],page:1,pages:2,lastOpened:0,favorite:false,finished:false,cover:'sand',source:'desktop'}));
   const library={version:2,revision:0,total:40,counts:{total:40,recent:0,favorites:0},folders:[{path:'C:/Books',count:40}],tags:[],shelves:[],books};
   await page.exposeBinding('desktopRequest',async(_,message)=>{
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
     if(message.method==='library.init')return {library};
     if(message.method==='library.search')return library;
     if(message.method==='library.cover'){requests.push(message.params.id);return message.params.id==='b1'?null:message.params.id==='b2'?'data:image/bmp;base64,broken':source;}
@@ -718,14 +702,16 @@ test('Grid favorites keep covers and scroll, persist visibly and align shelf act
   let commits=0,release,fail=false;const covers=[];
   const snapshot=query=>{const selected=query?.scope==='favorites'?books.filter(b=>b.favorite):books;return {version:2,revision:0,total:selected.length,counts:{total:books.length,recent:0,favorites:books.filter(b=>b.favorite).length},folders:[],tags:[],shelves:[],books:structuredClone(selected)};};
   await page.exposeBinding('desktopRequest',async(_,message)=>{
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
     if(message.method==='library.init')return {library:snapshot()};
     if(message.method==='library.search')return snapshot(message.params);
     if(message.method==='window.regions')return {captionInset:144};
     if(message.method==='library.cover'){covers.push(message.params.id);return cover;}
-    if(message.method==='library.commit'){
+    if(message.method==='document.patchMetadata'){
       commits++;await new Promise(resolve=>release=resolve);if(fail)throw new Error('Storage unavailable.');
-      for(const value of message.params.books)Object.assign(books.find(book=>book.id===value.id),value);
-      return {revision:commits};
+      const book=books.find(b=>b.id===message.params.documentId);
+      Object.assign(book,message.params.changes);
+      return {ok:true,value:{documentId:book.id,title:book.title,favorite:book.favorite,metadataVersion:commits+1}};
     }
     return null;
   });
@@ -764,6 +750,7 @@ async function discoveryHost(page,{recycle=false}={}){
   };
   await page.exposeBinding('discoveryRequest',(_,message)=>{
     calls.push(message);
+    if(message.method==='client.open')return {token:'test',writerEpoch:'test'};
     if(message.method==='library.init')return {library:snapshot(),capabilities:{recycleBook:recycle}};
     if(message.method==='library.search')return snapshot(message.params);
     if(message.method==='library.recycle'){
@@ -778,7 +765,7 @@ async function discoveryHost(page,{recycle=false}={}){
       if(action==='ignore-book'){const b=books.find(b=>b.id===id);b.ignored=true;b.restored=false;b.isNew=false;}
       if(action==='restore-book'){const b=books.find(b=>b.id===id);b.ignored=false;b.restored=true;b.isNew=false;}
       if(action==='mark-seen')books.filter(b=>!hidden(b)).forEach(b=>b.isNew=false);
-      return true;
+      return {ok:true,value:true};
     }
     return null;
   });

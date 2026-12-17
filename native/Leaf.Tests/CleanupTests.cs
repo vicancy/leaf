@@ -24,10 +24,10 @@ internal static class CleanupTests
             var third=Copy("Third\\Third.pdf","\n%aa");
             var missing=Copy("missing.pdf");File.Delete(missing);
             var offline=Copy("cloud.pdf","\n%aa");File.SetAttributes(offline,File.GetAttributes(offline)|FileAttributes.Offline);
-            catalog.AddShelf("Keep reading");catalog.Metadata(Book(a).Id,["中文"],["Keep reading"],"reading",true);catalog.Progress(Book(a).Id,2,3,true);
+            catalog.SetMetadata(Book(a).Id,["中文"],["Keep reading"],"reading",true);catalog.SetPage(Book(a).Id,2);
             var found=await LibraryCleanup.FindDuplicatesAsync(catalog.CleanupBooks());
             Check(found.Groups.Count==1&&found.Groups[0].Files.Count==3,"Renamed copies group by actual contents, while same-name and same-size differences stay separate");
-            Check(found.Groups[0].Files[0].Book.Path==a&&found.Groups[0].Files[0].Description.Contains("Page 2 of 3"),"Review exposes favorite, reading position, tags and the full Unicode path");
+            Check(found.Groups[0].Files[0].Book.Path==a&&found.Groups[0].Files[0].Description.Contains("Page 2 of 2"),"Review exposes favorite, reading position, tags and the full Unicode path");
             Check(found.Skipped.Count==2&&found.Skipped.Any(f=>f.Path==offline)&&found.Skipped.Any(f=>f.Path==missing),"Missing and cloud-only files are explicitly skipped");
             Check(File.GetAttributes(offline).HasFlag(FileAttributes.Offline),"Duplicate comparison does not hydrate the cloud placeholder");
             var group=found.Groups[0];var keep=group.Files.Single(f=>f.Book.Path==a);var target=group.Files.Single(f=>f.Book.Path==b);var extra=group.Files.Single(f=>f.Book.Path==third);
@@ -47,13 +47,13 @@ internal static class CleanupTests
                 if(path==third)throw new IOException("Synthetic locked file");File.Move(path,Path.Combine(recycledFolder,Path.GetFileName(path)));
             },keep);
             Check(partial.Recycled.SequenceEqual([target.Book.Id])&&partial.Failed.Count==1&&!File.Exists(b)&&File.Exists(a)&&File.Exists(third),"Partial failures preserve the keeper and failed file while reporting the recycled copy");
-            Check(catalog.Search(new()).Books.All(book=>book.Id!=target.Book.Id)&&catalog.Search(new(Filter:"missing")).Books.All(book=>book.Id!=target.Book.Id),"Recycled records leave all book and missing-file views");
-            Check(catalog.Stats().Total==5&&catalog.Folders().All(f=>f.Path!=Path.GetDirectoryName(b)),"Library totals and folder counts omit recycled records");
+            Check(catalog.WebSearch(new()).Books.All(book=>book.Id!=target.Book.Id)&&catalog.WebSearch(new(Scope:"missing")).Books.All(book=>book.Id!=target.Book.Id),"Recycled records leave all book and missing-file views");
+            Check(catalog.WebSearch(new()).Total==5&&catalog.Folders().All(f=>f.Path!=Path.GetDirectoryName(b)),"Library totals and folder counts omit recycled records");
             var volume=Path.GetPathRoot(area)!;
             catalog.ApplyNtfsIndex(volume,[new(a,keep.Identity!,0),new(b,target.Identity!,0),new(third,extra.Identity!,0),new(Path.Combine(volume,"$Recycle.Bin","user","$Rtest.pdf"),"recycled-test",0)],[area,Path.Combine(volume,"$Recycle.Bin")],[]);
-            Check(catalog.Get(target.Book.Id).Missing&&!catalog.Search(new()).Books.Any(book=>book.Id==target.Book.Id||book.Path.Contains("$Recycle.Bin")),"Stale NTFS snapshots cannot resurrect recycled files or import the Recycle Bin");
+            Check(catalog.Get(target.Book.Id).Missing&&!catalog.WebSearch(new()).Books.Any(book=>book.Id==target.Book.Id||book.Folder.Contains("$Recycle.Bin")),"Stale NTFS snapshots cannot resurrect recycled files or import the Recycle Bin");
             File.Move(Path.Combine(recycledFolder,Path.GetFileName(b)),b);catalog.Discover([new(b)]);
-            Check(catalog.Search(new()).Books.Any(book=>book.Id==target.Book.Id),"Opening a restored PDF returns the same record to the library");
+            Check(catalog.WebSearch(new()).Books.Any(book=>book.Id==target.Book.Id),"Opening a restored PDF returns the same record to the library");
             Check(catalog.Get(keep.Book.Id).Tags.SequenceEqual(["中文"])&&catalog.Get(keep.Book.Id).Page==2,"Cleanup preserves the retained copy's metadata and progress");
             using(var cancellation=new CancellationTokenSource())
             {
@@ -75,7 +75,10 @@ internal static class CleanupTests
             {
                 db.Open();using var command=db.CreateCommand();command.CommandText="""
                     WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10001)
-                    INSERT INTO books(id,path,name,size,modified,folder) SELECT 'bulk-'||x,'Z:\bulk\'||x||'.pdf',x||'.pdf',-1,0,'Z:\bulk' FROM n;
+                    INSERT INTO documents(id,title,added_at) SELECT 'bulk-'||x,x||'.pdf',1 FROM n;
+                    INSERT INTO document_locations(id,document_id,kind,local_path,path_key,file_name,folder,availability)
+                    SELECT id,id,'local_file','Z:\bulk\'||title,id,title,'Z:\bulk','available' FROM documents WHERE id LIKE 'bulk-%';
+                    UPDATE documents SET preferred_location_id=id WHERE id LIKE 'bulk-%';
                     """;command.ExecuteNonQuery();
             }
             Check(catalog.CleanupBooks().Count>10000,"Cleanup covers the whole saved library, beyond the visible page limit");

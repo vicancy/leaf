@@ -14,63 +14,6 @@ test.beforeEach(async({page})=>{
   await expect(page.locator('#open-pdf')).toBeVisible();
 });
 
-test('import review compares readable values and refreshes a conflicting decision',async({page})=>{
-  await page.evaluate(async()=>{
-    const {showLibraryImportReview}=await import('/shared/bookmark-import.js');
-    const rawJson=JSON.stringify({title:'导入的标题',favorite:true,finished:true,tags:['研究'],shelves:['待读'],page:12,lastOpened:1000});
-    const row={namespace:'metadata:browser',legacyId:'book',documentId:'doc',status:'conflict',rawJson,rawLength:rawJson.length};
-    window.importVersion=3;window.importResolved=false;
-    await showLibraryImportReview({bridge:{async call(method,p){
-      if(method==='migration.review')return importResolved||p.offset?[]:[row];
-      if(method==='document.metadata')return {title:'Current title',favorite:false,status:'reading',metadataVersion:importVersion};
-      throw new Error(method);
-    }},async command(method,p){
-      if(p.expectedVersion!==importVersion)throw Object.assign(new Error('Changed elsewhere. Compare again.'),{code:'Conflict'});
-      window.importDecision=p;window.importResolved=true;
-    }});
-  });
-  const dialog=page.getByRole('dialog',{name:'Library imports'});
-  await dialog.locator('.import-review-item>summary').click();
-  await expect(dialog.locator('pre')).toBeHidden();
-  await dialog.getByRole('button',{name:'Compare changes'}).click();
-  await expect(dialog.getByRole('row',{name:'Title Current title 导入的标题'})).toBeVisible();
-  await expect(dialog.locator('.import-preview')).toContainText('Tags to add: 研究');
-  await expect(dialog.locator('.import-preview')).toContainText('Your saved reading position is kept.');
-  await page.evaluate(()=>window.importVersion=4);
-  await dialog.getByRole('button',{name:'Apply imported values'}).click();
-  await expect(dialog.getByRole('button',{name:'Apply imported values'})).toHaveCount(0);
-  await dialog.getByRole('button',{name:'Compare again'}).click();
-  await page.setViewportSize({width:375,height:900});
-  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-  await dialog.getByRole('button',{name:'Apply imported values'}).click();
-  await expect(dialog).toContainText('No more imports need review.');
-  expect(await page.evaluate(()=>importDecision)).toMatchObject({action:'use-imported',expectedVersion:4});
-});
-
-test('import review names restored tags and does not offer unverified progress import',async({page})=>{
-  await page.evaluate(async()=>{
-    const {showLibraryImportReview}=await import('/shared/bookmark-import.js');
-    const data=[['tag:old',{kind:'tag',id:'old',name:'研究',members:['doc','doc2'],color:'#e3b552'}],['progress:doc',{page:12,lastOpened:1000}]];
-    window.decisions=[];
-    await showLibraryImportReview({bridge:{async call(method,p){
-      if(method!=='migration.review')throw new Error(method);
-      return p.offset?[]:data.filter(([id])=>!decisions.some(d=>d.legacyId===id)).map(([legacyId,raw])=>({namespace:'library-metadata',legacyId,status:'unresolved',rawJson:JSON.stringify(raw),rawLength:JSON.stringify(raw).length}));
-    }},async command(method,p){decisions.push(p);}});
-  });
-  const dialog=page.getByRole('dialog',{name:'Library imports'});
-  let item=dialog.locator('.import-review-item').filter({has:page.locator('summary',{hasText:'Restore tag: 研究'})});
-  await item.locator(':scope>summary').click();await item.getByRole('button',{name:'Compare changes'}).click();
-  await expect(item).toContainText('Restore links to 2 documents.');
-  await item.getByLabel('New tag name').fill('研究（导入）');await item.getByRole('button',{name:'Restore tag',exact:true}).click();
-  expect(await page.evaluate(()=>decisions[0])).toMatchObject({action:'use-imported',name:'研究（导入）'});
-  item=dialog.locator('.import-review-item');await item.locator(':scope>summary').click();await item.getByRole('button',{name:'Compare changes'}).click();
-  await expect(item).toContainText('Imported position: page 12');
-  await expect(item.getByRole('textbox')).toHaveCount(0);
-  await expect(item.getByRole('button',{name:/Apply|Restore/})).toHaveCount(0);
-  await item.getByRole('button',{name:'Keep current reading position'}).click();
-  await expect(dialog).toContainText('No more imports need review.');
-});
-
 test('search ignores stale results and keeps searches separate for different documents',async({page})=>{
   await page.evaluate(async()=>{
     const {createReaderSearch}=await import('/shared/reader-search.js');
@@ -128,13 +71,12 @@ test('active web and native readers enforce read-only, save and tool state',asyn
       passed.push(!reader.setTool('note')&&reader.setTool('hand')&&reader.setTool('select'));
       const marks=reader.marks.length;reader.add({page:1,type:'note',point:[1,2]});passed.push(reader.marks.length===marks);
       reader.encrypted=false;reader.annotationsReadOnly=true;passed.push(!reader.setTool('highlight')&&reader.setTool('hand'));
-      reader.annotationsReadOnly=false;reader.capturing=true;passed.push(!reader.setTool('ink')&&reader.tool==='hand');
-      reader.capturing=false;passed.push(reader.setTool('highlight')&&errors.length===2);
+      reader.annotationsReadOnly=false;passed.push(reader.setTool('highlight')&&errors.length===2);
       results.push({reader:Reader.name,passed});container.remove();
     }
     return results;
   });
-  for(const result of results)expect(result.passed, result.reader).toEqual(Array(9).fill(true));
+  for(const result of results)expect(result.passed, result.reader).toEqual(Array(8).fill(true));
 });
 
 test('actual library rows preserve identity and focus across refresh, insertion and sorting',async({page})=>{
@@ -179,7 +121,7 @@ test('cover refresh keeps metadata-only images and replaces changed PDFs, reject
 test('grid cards keep title and actions within two columns at medium window widths',async({page})=>{
   await page.evaluate(async()=>{
     const key='leaf-web-preview-library-v1';
-    localStorage.setItem(key,JSON.stringify({version:1,tags:[],shelves:[],books:[{id:'a',title:'A PDF title with enough words',filename:'a.pdf',folder:'C:/Books',tags:[],shelves:[],page:1,pages:20,lastOpened:0,added:1}]}));
+    localStorage.setItem(key,JSON.stringify({version:2,tags:[],shelves:[],books:[{id:'a',title:'A PDF title with enough words',filename:'a.pdf',folder:'C:/Books',tags:[],shelves:[],page:1,pages:20,lastOpened:0,added:1}]}));
     localStorage.setItem('leaf-preview-view-v1',JSON.stringify({layout:'grid'}));
   });
   await page.goto('https://leaf.test/preview.html');

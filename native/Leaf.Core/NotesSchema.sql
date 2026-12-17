@@ -63,3 +63,5 @@ CREATE TRIGGER binding_immutable BEFORE UPDATE ON pdf_annotation_bindings BEGIN
     SELECT RAISE(ABORT, 'A PDF revision binding is immutable');
 END;
 
+
+CREATE TABLE note_revision_imports(revision_id TEXT PRIMARY KEY REFERENCES document_revisions(id),manifest_json TEXT NOT NULL);

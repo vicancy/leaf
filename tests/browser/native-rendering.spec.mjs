@@ -34,7 +34,12 @@ async function host(page){
       case 'library.init':return {library,capabilities:{}};
       case 'library.search':return library;
       case 'library.cover':return null;
-      case 'library.progress':state.progress++;return true;
+      case 'client.open':return {token:'render',writerEpoch:'epoch'};
+      case 'reading.activate':return {leaseId:'render',pageIndex:0};
+      case 'reading.update':state.progress++;return {accepted:true};
+      case 'annotation.list':return {items:[],after:null};
+      case 'pdf.writeback-status':return {state:'saved',message:'Saved'};
+      case 'bookmark.list':return {items:[],nextPage:null};
       case 'window.regions':return {captionInset:144};
       case 'pdf.open':return {session:'session-'+(++state.session),revisionId:'revision-'+state.session,numPages:200,sizes:Array.from({length:200},()=>({width:400,height:500})),outline:[],fileVersion:'1',fileSize:100,readOnly:false};
       case 'pdf.prepare-render':return 'request-'+(++state.request);
@@ -44,7 +49,6 @@ async function host(page){
         if(state.failText){state.failText=false;throw new Error('Text unavailable');}
         return [{text:'中文 reading',box:{x:.1,y:.1,width:.2,height:.03}}];
       }
-      case 'pdf.notes':case 'draft.read':return [];
       default:return true;
     }
   });
@@ -60,10 +64,50 @@ async function settled(page){
   })).toBe(true);
 }
 
+test('native printing renders only requested pages, cancels pending work and retries',async({page})=>{
+  const state=await host(page);await settled(page);
+  await page.evaluate(()=>{window.prints=[];window.print=()=>prints.push(document.querySelectorAll('#leaf-print-pages img').length);});
+  state.renders=[];state.hold=true;
+  await page.keyboard.press('Control+p');await page.selectOption('#print-pages','custom');
+  await page.fill('#print-range','87-88, 200');await page.locator('#print-dialog [type=submit]').click();
+  await expect.poll(()=>state.held.length).toBe(1);
+  await page.locator('#print-dialog [type=button]').click();
+  await expect.poll(()=>state.cancelled).toContain(state.renders[0].request);
+  state.hold=false;state.held.splice(0).forEach(resolve=>resolve());
+  await expect(page.locator('#print-pdf')).toBeEnabled();
+  expect(await page.evaluate(()=>prints)).toEqual([]);
+  await page.locator('#print-pdf').click();await page.selectOption('#print-pages','custom');
+  await page.fill('#print-range','87-88, 200');await page.locator('#print-dialog [type=submit]').click();
+  await expect.poll(()=>page.evaluate(()=>prints)).toEqual([3]);
+  expect(state.renders.map(r=>r.page)).toEqual([87,87,88,200]);
+  await expect(page.locator('#page-number')).toHaveValue('1');
+  await expect(page.locator('#leaf-print-pages,#print-dialog')).toHaveCount(0);
+});
+
+test('native compact reading preserves page navigation while neighboring margins resolve',async({page})=>{
+  await host(page);await settled(page);
+  await page.locator('#reading-options summary').click();await page.locator('#toggle-page-whitespace').click();
+  await expect(page.locator('#document-scroll')).toHaveAttribute('data-hide-whitespace','true');
+  await page.locator('#page-number').fill('20');await page.locator('#page-number').press('Enter');
+  await expect.poll(()=>page.evaluate(()=>{const r=testReader.reader;return r.page===20&&r.views[19].ready&&!r.views.some(v=>v.promise);})).toBe(true);
+  await expect(page.locator('#page-number')).toHaveValue('20');await expect(page.getByRole('progressbar',{name:'Reading progress'})).toHaveAttribute('aria-valuenow','10');
+  const crop=await page.evaluate(()=>{const v=testReader.reader.views[19];return {top:v.cropTop,bottom:v.cropBottom,height:v.element.offsetHeight};});
+  expect(crop.bottom).toBeGreaterThan(0);expect(crop.bottom).toBeLessThanOrEqual(crop.height*.25);
+  expect(await page.evaluate(()=>{testReader.selecting=true;const changed=testReader.reader.setHideWhitespace(false);testReader.selecting=false;return changed;})).toBe(false);
+  await page.locator('#page-number').fill('200');await page.locator('#page-number').press('Enter');
+  await expect(page.locator('#page-number')).toHaveValue('200');await expect(page.getByRole('progressbar',{name:'Reading progress'})).toHaveAttribute('aria-valuenow','100');
+  for(const width of [1280,900]){
+    await page.setViewportSize({width,height:900});await expect(page.locator('#export-pdf')).toBeInViewport();
+    const right=await page.locator('#export-pdf').evaluate(el=>el.getBoundingClientRect().right);expect(right).toBeLessThanOrEqual(width-144);
+  }
+});
+
 test('native zoom reuses text, leaves page navigation intact, and locks during Hand dragging',async({page})=>{
   const state=await host(page);
   await page.locator('#toggle-reader-sidebar').click();await page.locator('#reader-panel').selectOption('pages');
   await settled(page);
+  // The initial reading lease queues its first progress update independently of rendering.
+  await expect.poll(()=>state.progress).toBeGreaterThan(0);
   const before=state.progress;
   const changes=await page.evaluate(async()=>{
     const r=testReader.reader,content=document.getElementById('reader-sidebar-content'),original=content.querySelector('[data-page]');
@@ -94,7 +138,10 @@ test('native text cache retries failures and expires with the document session',
   expect(await page.evaluate(async()=>{try{await(await testReader.pdf.getPage(50)).getTextContent();return 'unexpected';}catch(error){return error.message;}})).toBe('Text unavailable');
   expect(await page.evaluate(async()=>(await(await testReader.pdf.getPage(50)).getTextContent())[0].text)).toBe('中文 reading');
   expect(state.texts.filter(item=>item.page===50)).toHaveLength(2);
-  await page.evaluate(async()=>{const r=testReader;await r.open(r.book,[],1);});await settled(page);
+  await page.locator('#back-library').click();
+  await page.locator('[data-open]').click();
+  await expect(page.locator('.pdf-page[data-page="1"]')).toHaveAttribute('data-ready','true');
+  await settled(page);
   expect(state.texts.filter(item=>item.page===1).map(item=>item.session)).toEqual(['session-1','session-2']);
 });
 

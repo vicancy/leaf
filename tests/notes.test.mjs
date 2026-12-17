@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as lib from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { regionNote, noteAnchor, notePopupPosition, isNote } from '../src/notes.js';
+import { regionNote, noteAnchor, notePopupPosition, isNote, groupNotes, groupNotesByPage } from '../src/notes.js';
 import { nativeViewport } from '../src/desktop/pdf-reader.js';
 import { exportAnnotatedPdf, readPdfIdeas } from '../src/pdf-annotations.js';
 import { filterIdeas } from '../src/ideas.js';
@@ -29,13 +29,40 @@ test('area and popup anchors follow crop, zoom and all page rotations',async()=>
   await task.destroy();
 });
 
-test('notes overview includes comments and legacy notes without collecting bare highlights',()=>{
+test('notes overview includes comments and PDF notes without collecting bare highlights',()=>{
   const items=[{id:'bare',type:'highlight',page:1,text:'Only highlighted'},
     {id:'area',type:'highlight',region:true,page:2,comment:'中文区域'},
     {id:'text',type:'Highlight',page:1,text:'Selected text',comment:'中文评论'},
-    {id:'legacy',type:'screenshot',page:2}];
+    {id:'sticky',type:'Text',page:2}];
   assert.deepEqual(filterIdeas(items.filter(isNote),{query:'中文'}).map(n=>n.id),['text','area']);
   assert.equal(items.filter(isNote).length,3);
+});
+
+test('annotation groups preserve sorted marks, distinguish regions from highlights and retain unknown types',()=>{
+  const marks=[
+    {id:'highlight-2',type:'Highlight',page:2},{id:'highlight-1',kind:'highlight',page:1},
+    {id:'region',type:'highlight',region:true,page:1},
+    {id:'underline',type:'Underline',page:1},{id:'text-note',type:'Text',page:1},
+    {id:'free-text',type:'FreeText',page:2},{id:'ink',kind:'ink',page:1},
+    {id:'unsupported',kind:'unsupported',page:1},{id:'unknown',type:'Stamp',page:2},
+  ];
+  const grouped=groupNotes(filterIdeas(marks));
+  assert.deepEqual(grouped.map(group=>[group.type,group.notes.map(note=>note.id)]),[
+    ['highlight',['highlight-1','highlight-2']],['underline',['underline']],
+    ['region',['region']],['note',['text-note','free-text']],
+    ['ink',['ink']],['other',['unsupported','unknown']],
+  ]);
+  for(const group of grouped)assert.deepEqual(filterIdeas(marks,{type:group.type}),group.notes);
+  assert.deepEqual(groupNotes([]),[]);
+});
+
+test('page groups retain each annotation and follow the first matching page in the selected sort order',()=>{
+  const notes=[{id:'older',page:1,created:10},{id:'other-page',page:2,created:20},{id:'newer',page:1,created:30}];
+  assert.deepEqual(groupNotesByPage(filterIdeas(notes)).map(group=>[group.page,group.notes.map(note=>note.id)]),[[1,['older','newer']],[2,['other-page']]]);
+  const newest=groupNotesByPage(filterIdeas(notes,{sort:'newest'}));
+  assert.deepEqual(newest.map(group=>[group.page,group.notes.map(note=>note.id)]),[[1,['newer','older']],[2,['other-page']]]);
+  assert.equal(newest[0].notes[0],notes[2]);
+  assert.deepEqual(groupNotesByPage([]),[]);
 });
 
 test('colored area and selected-text comments survive save, reopen and editing as PDF annotations',async()=>{

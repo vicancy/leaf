@@ -14,6 +14,7 @@ test.beforeAll(async()=>{
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>{delete window.showSaveFilePicker;});
   await page.goto('/');
+  await expect(page.locator('#open-pdf')).toBeVisible();
   await page.locator('#file-picker').setInputFiles({name:'notes.pdf',mimeType:'application/pdf',buffer:source});
   await expect(page.locator('.pdf-page[data-page="1"]')).toHaveAttribute('data-ready','true');
   await page.locator('#show-notes').click();
@@ -42,4 +43,3 @@ test('search and page filters keep the overview while comments open near their s
   await page.locator('#page-number').fill('1');await page.locator('#page-number').press('Enter');await page.locator('#document-scroll').click({position:{x:10,y:10}});
   await expect(page.locator('.note-card')).toContainText('联系到自己的学习习惯。');
 });
-

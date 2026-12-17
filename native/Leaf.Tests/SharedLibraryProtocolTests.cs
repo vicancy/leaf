@@ -51,7 +51,7 @@ internal static class SharedLibraryProtocolTests
                         if(active is not null)throw new ProtocolException(ErrorCode.ResourceLimit,"Only one probe stream is allowed.");
                         active="s1";sent=acknowledged=0;await Send(id,"result",new{streamId=active,revisionId="fixed-revision",length=total});await Fill();continue;
                     }
-                    MethodAccess.Require(FeatureProfile.Bookmarks,new("probe",ClientKind.Extension,false),method);
+                    MethodAccess.Require(FeatureProfile.NotesExport,new("probe",ClientKind.Extension,false),method);
                     if(method=="stream.cancel")
                     {
                         if(payload.GetProperty("streamId").GetString()!=active)throw new ProtocolException(ErrorCode.NotFound,"Stream is not active.");

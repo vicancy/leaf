@@ -30,7 +30,6 @@ export class SharedBookmarkStore {
     return this.commands.command('bookmark.create',{documentId,revisionId,pageIndex:page-1,title,note});
   }
   reanchor(documentId,existing,page){return this.commands.command('bookmark.reanchor',{documentId,bookmarkId:existing.bookmarkId,expectedVersion:existing.version,revisionId:this.revision(documentId),pageIndex:page-1});}
-  async review(documentId){const items=[];let rows;do{rows=await this.bridge.call('migration.review',{documentId,offset:items.length});items.push(...rows);}while(rows.length);return items;}
   subscribe(listener){
     this.listeners.add(listener);
     let stopped=false,busy=false;const poll=async()=>{if(stopped||busy||this.cursor===undefined)return;busy=true;try{const page=await this.bridge.call('events.read',{cursor:this.cursor});this.cursor=page.eventCursor;if(page.events.length)listener();}catch(error){this.commands.online=false;listener(error);}finally{busy=false;}};

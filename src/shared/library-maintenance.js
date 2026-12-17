@@ -19,11 +19,6 @@ export async function showIndexSettings(service){
   function render(){
     const folders=(paths,excluded)=>`<div class="maintenance-section"><div class="maintenance-heading"><h3>${excluded?'Excluded folders':'Included folders'}</h3><button class="quiet-button" data-add="${excluded}">${excluded?'Exclude folder':'Add folder'}</button></div><ul class="maintenance-folders">${paths.map(path=>`<li><span>${esc(path)}</span><button class="quiet-button" data-remove="${esc(path)}" aria-label="Remove ${esc(path)}">Remove</button></li>`).join('')}</ul></div>`;
     content.innerHTML=`<label class="maintenance-toggle"><input type="checkbox" data-scope ${state.scope==='computer'?'checked':''}>All local drives</label>${folders(state.roots,false)}${folders(state.excluded,true)}<div class="maintenance-section"><h3>Fast file indexing</h3><p>Uses NTFS metadata. Your PDFs stay in place. Windows permission is needed once per app session.</p><p role="status">${state.running?'Updating file index…':state.connected?'Enabled for this session. Changes are picked up automatically.':'Not enabled for this session. Existing books remain available.'}</p>${state.error?`<p class="form-error">${esc(state.error)}</p>`:''}<button class="primary-button" data-index ${state.running?'disabled':''}>${state.connected?'Refresh index':'Enable fast indexing'}</button></div>`;
-    if(service.reviewImports){
-      const section=document.createElement('section');section.className='maintenance-section';
-      section.innerHTML='<h3>Imported library data</h3><p class="maintenance-hint">Review saved information from earlier libraries and resolve any items that need attention.</p><div class="maintenance-actions"></div>';
-      const review=document.createElement('button');review.textContent='Review library imports';review.className='quiet-button';review.onclick=()=>service.reviewImports();section.querySelector('.maintenance-actions').append(review);content.append(section);
-    }
   }
   async function run(work){
     if(busy)return;busy=true;error.hidden=true;

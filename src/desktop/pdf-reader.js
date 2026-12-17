@@ -23,15 +23,16 @@ export class NativeTextLayer {
   cancel(){this.cancelled=true;}
 }
 export class NativeReader extends WebReader {
-  constructor(options){super(options);this.adapter=options.adapter;this.supportsScreenshot=false;}
-  async close(){try{await super.close();}finally{this.session=null;this.book=null;}}
-  async open(book,marks=[],page=1){
+  constructor(options){super(options);this.adapter=options.adapter;}
+  async close(){try{await super.close();}finally{this.session=null;}}
+  async open(book){
     let session;
     try{session=await this.adapter.bridge.call('pdf.open',{id:book.id});}
     catch(error){if(!/password/i.test(error.message))throw error;const password=await this.requestPassword(false);if(password===null)throw new Error('Opening cancelled.');session=await this.adapter.bridge.call('pdf.open',{id:book.id,password});}
-    this.session=session;this.book=book;this.encrypted=session.readOnly;this.notesReadOnlyReason=session.notesReadOnlyReason;this.annotationsReadOnly=!!session.notesReadOnlyReason;this.existing=[];this.marks=this.encrypted?[]:marks;this.undoStack=[];this.redoStack=[];this.textCache=new Map();
-    this.adapter.documentVersions.set(book.id,{version:session.fileVersion,size:session.fileSize,revisionId:session.revisionId});
-    await this.adapter.beginReading?.(book,session.revisionId);if(this.adapter.reading)page=book.page||1;
+    this.session=session;this.encrypted=session.readOnly;this.notesReadOnlyReason=session.notesReadOnlyReason;this.annotationsReadOnly=!!session.notesReadOnlyReason;this.existing=[];this.marks=[];this.undoStack=[];this.redoStack=[];this.textCache=new Map();
+    this.adapter.revisions.set(book.id,{revisionId:session.revisionId});
+    await this.adapter.beginReading(book,session.revisionId);
+    const page=book.page||1;
     const bridge=this.adapter.bridge,texts=new Map();
     const pageText=number=>{
       let text=texts.get(number);
@@ -42,7 +43,7 @@ export class NativeReader extends WebReader {
       }
       return text;
     };
-    const pdf={numPages:session.numPages,outline:session.outline,getPage:async number=>({
+    const pdf={numPages:session.numPages,canPrint:session.canPrint,outline:session.outline,getPage:async number=>({
       userUnit:session.pages?.[number-1].userUnit||1,getViewport:({scale})=>nativeViewport(session.pages?.[number-1]||session.sizes[number-1],scale),
       getTextContent:()=>pageText(number),getAnnotations:async()=>[],
       render:({canvasContext})=>{
@@ -63,9 +64,8 @@ export class NativeReader extends WebReader {
       }
     })};
     this.pdf=pdf;
-    if(!this.reader)this.reader=new DocumentReader({container:this.container,pages:this.pages,pdfjs:{TextLayer:NativeTextLayer},onCreate:view=>this.bindPage(view),onActive:view=>this.onProgress(view,this.pdf.numPages),onRender:view=>this.draw(view),onError:this.onError,isLocked:()=>this.isInteractionLocked()});
+    if(!this.reader)this.reader=new DocumentReader({container:this.container,pages:this.pages,pdfjs:{TextLayer:NativeTextLayer},onCreate:view=>this.bindPage(view),onActive:view=>this.onProgress(view,this.pdf.numPages),onRender:view=>this.draw(view),onError:this.onError,isLocked:()=>this.isInteractionLocked(),hideWhitespace:this.hideWhitespace,onWhitespaceChange:this.onWhitespaceChange});
     this.reader.clarityEnabled=this.clarityEnabled;this.setTool('select');await this.reader.open(pdf,page);
-    this.existing=this.sharedNotes?[]:await bridge.call('pdf.notes',{session:session.session});this.changed();
+    this.changed();
   }
-  async export(){if(this.sharedNotes)return this.sharedNotes.export();const value=await this.adapter.bridge.call('pdf.export',{session:this.session.session,marks:this.marks});return Uint8Array.from(atob(value),c=>c.charCodeAt(0));}
 }

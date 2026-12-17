@@ -45,13 +45,6 @@ internal static class CanonicalNotesTests
             Reject(()=>reread.ExportCanonical([changed],[]),"Duplicate NM does not overwrite an unrelated object");
             files.Add(new{source,output,manifest,notes=marks});
         }
-        using(var pdf=new PdfDocument(Path.Combine(fixture.PdfRoot,"geometry.pdf")))
-        {
-            var page=pdf.PageManifest()[1];var draft=new WebMark("legacy",2,"highlight",Quads:[[[.2,.3],[.5,.3],[.2,.4],[.5,.4]]]);
-            Reject(()=>LegacyAnnotationGeometry.Convert(draft,page,true,false),"Unproven legacy source remains unresolved");
-            var converted=LegacyAnnotationGeometry.Convert(draft,page,true,true);
-            Check(converted.Quads![0][0].SequenceEqual(page.ToPdf(.2,.3)),"Verified normalized draft uses exact source transform");
-        }
         Reject(()=>new AnnotationGeometry(Point:[double.NaN,3]).Validate("note"),"Non-finite coordinates rejected");
         Reject(()=>new AnnotationGeometry(Point:[1,2],Paths:[[[1,2],[3,4]]]).Validate("note"),"Mixed geometry kinds rejected");
         AnnotationGeometry.ValidateText(string.Concat(Enumerable.Repeat("😀",8000)));

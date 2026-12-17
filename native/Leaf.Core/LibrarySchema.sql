@@ -1,4 +1,3 @@
--- Runtime R3 schema. Based on the reviewed target model; compatibility projections are added by the migration.
 CREATE TABLE documents (
     id TEXT NOT NULL PRIMARY KEY,
     title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 1000 AND instr(title, char(0)) = 0),
@@ -166,3 +165,18 @@ CREATE TABLE scan_roots (
 ) STRICT;
 
 CREATE TABLE discovery_seen(document_id TEXT PRIMARY KEY REFERENCES documents(id),seen_at INTEGER NOT NULL);
+
+CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE shared_clients(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,created_at INTEGER NOT NULL);
+CREATE TABLE client_epochs(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES shared_clients(id),expires_at INTEGER NOT NULL);
+CREATE TABLE operation_receipts(client_id TEXT NOT NULL,writer_epoch TEXT NOT NULL,operation_id TEXT NOT NULL,request_hash TEXT NOT NULL,result_json TEXT NOT NULL,event_cursor INTEGER NOT NULL,committed_at INTEGER NOT NULL,PRIMARY KEY(client_id,writer_epoch,operation_id));
+CREATE TABLE change_log(sequence INTEGER PRIMARY KEY AUTOINCREMENT,document_id TEXT NOT NULL,entity_id TEXT NOT NULL,kind TEXT NOT NULL,version INTEGER NOT NULL,created_at INTEGER NOT NULL);
+CREATE INDEX change_document ON change_log(document_id,sequence);
+
+CREATE VIEW document_heads AS SELECT id AS document_id,current_revision_id AS revision_id FROM documents WHERE current_revision_id IS NOT NULL;
+CREATE VIEW roots AS SELECT path,mode='exclude' AS excluded FROM scan_roots;
+CREATE VIEW books AS SELECT d.id,COALESCE(l.local_path,'') AS path,l.file_name AS name,COALESCE(l.observed_size,-1) AS size,COALESCE(l.observed_mtime,0) AS modified,
+  CASE WHEN l.file_key IS NULL THEN NULL ELSE l.volume_key||':'||l.file_key END AS identity,d.status,d.favorite,l.availability IN('missing','inaccessible') AS missing,l.availability='cloud_only' AS online,
+  COALESCE(r.page_index+1,1) AS page,COALESCE(v.page_count,0) AS pages,COALESCE(r.last_opened_at,0) AS last_opened,l.folder,d.deleted_at IS NOT NULL AS recycled,d.added_at AS discovered,
+  s.document_id IS NULL AND COALESCE(r.first_opened_at,0)=0 AS is_new,d.ignored
+  FROM documents d LEFT JOIN document_locations l ON l.id=d.preferred_location_id LEFT JOIN reading_state r ON r.document_id=d.id LEFT JOIN document_revisions v ON v.id=d.current_revision_id LEFT JOIN discovery_seen s ON s.document_id=d.id;

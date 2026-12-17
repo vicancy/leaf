@@ -17,38 +17,34 @@ test.beforeEach(async({page})=>{
 async function pdf(pages,label){const document=await PDFLib.PDFDocument.create();for(let i=0;i<pages;i++)document.addPage([300,400]).drawText(label+' '+i,{x:20,y:300});return Array.from(await document.save());}
 
 for(const source of ['URL','local file']){
-test(`source versions retain legacy PDF bytes, drafts and bookmarks when a ${source} changes`,async({page})=>{
+test(`source versions retain original PDF bytes, drafts and bookmarks when a ${source} changes`,async({page})=>{
   const original=await pdf(2,'Original'),changed=await pdf(1,'Replacement');
   const length=Math.max(original.length,changed.length);for(const bytes of [original,changed])while(bytes.length<length)bytes.push(32);
   await page.goto('https://leaf.test/fixture.html');
   const result=await page.evaluate(async({original,changed,source})=>{
-    const {BrowserAdapter,storedFile}=await import('/shared/browser-library.js');
-    const url=source==='URL'?'https://source.test/latest.pdf':null,legacyId=url?'url-'+url:`file-latest.pdf-${original.length}-12345`,adapter=new BrowserAdapter();
+    const {BrowserAdapter}=await import('/shared/browser-library.js');
+    const url=source==='URL'?'https://source.test/latest.pdf':null,adapter=new BrowserAdapter();
     const file=bytes=>new File([new Uint8Array(bytes)],'latest.pdf',{type:'application/pdf',lastModified:12345});
-    await storedFile(legacyId,file(original));await adapter.commit({...adapter.library,books:[{id:legacyId,title:'Original',filename:'latest.pdf',folder:'source.test',sourceUrl:url,tags:[],shelves:[],page:2,pages:2,lastOpened:100}]});
-    adapter.saveDraft(legacyId,[{id:'old-note',type:'note',page:2,point:[30,200],color:'#e3b552',comment:'旧版第二页的评论'}]);
-    adapter.saveBookmarks(legacyId,[{page:2,title:'Old page',note:''}]);
+    const {id:originalId}=await adapter.import(file(original),url);
+    adapter.saveDraft(originalId,[{id:'old-note',type:'note',page:2,point:[30,200],color:'#e3b552',comment:'旧版第二页的评论'}]);
+    adapter.saveBookmarks(originalId,[{page:2,title:'Old page',note:''}]);
     const same=await adapter.import(file(original),url),replacement=await adapter.import(file(changed),url),again=await adapter.import(file(changed),url);
-    return {legacyId,same:same.id,replacement:replacement.id,again:again.id,count:adapter.library.books.length,oldBytes:Array.from(await adapter.open(same)),newBytes:Array.from(await adapter.open(replacement)),oldDraft:adapter.draft(legacyId),newDraft:adapter.draft(replacement.id),oldBookmarks:adapter.bookmarks(legacyId),newBookmarks:adapter.bookmarks(replacement.id)};
+    return {originalId,same:same.id,replacement:replacement.id,again:again.id,count:adapter.library.books.length,oldBytes:Array.from(await adapter.open(same)),newBytes:Array.from(await adapter.open(replacement)),oldDraft:adapter.draft(originalId),newDraft:adapter.draft(replacement.id),oldBookmarks:adapter.bookmarks(originalId),newBookmarks:adapter.bookmarks(replacement.id)};
   },{original,changed,source});
-  expect(result.same).toBe(result.legacyId);expect(result.replacement).not.toBe(result.legacyId);expect(result.again).toBe(result.replacement);expect(result.count).toBe(2);
+  expect(result.same).toBe(result.originalId);expect(result.replacement).not.toBe(result.originalId);expect(result.again).toBe(result.replacement);expect(result.count).toBe(2);
   expect(result.oldBytes).toEqual(original);expect(result.newBytes).toEqual(changed);expect(result.oldBookmarks[0].page).toBe(2);expect(result.newBookmarks).toEqual([]);expect(result.newDraft).toEqual([]);
   const oldExport=await exportAnnotatedPdf(new Uint8Array(result.oldBytes),result.oldDraft,PDFLib),newExport=await exportAnnotatedPdf(new Uint8Array(result.newBytes),result.newDraft,PDFLib);
   expect(readPdfIdeas(await PDFLib.PDFDocument.load(oldExport),PDFLib)[0].comment).toBe('旧版第二页的评论');expect(readPdfIdeas(await PDFLib.PDFDocument.load(newExport),PDFLib)).toEqual([]);
 });
 
-for(const origin of ['new record','adopted legacy record','legacy record opened from library'])test(`reopening an unchanged ${source} retains saved Notes and reading state (${origin})`,async({page})=>{
+test(`reopening an unchanged ${source} retains saved Notes and reading state`,async({page})=>{
   const original=await pdf(2,'Original'),changed=await pdf(1,'Replacement'),marks=[{id:'saved-note',type:'note',page:2,point:[30,200],color:'#e3b552',comment:'保留已保存的批注'}];
   const length=Math.max(original.length,changed.length);for(const bytes of [original,changed])while(bytes.length<length)bytes.push(32);
   const saved=Array.from(await exportAnnotatedPdf(new Uint8Array(original),marks,PDFLib));await page.goto('https://leaf.test/fixture.html');
-  const result=await page.evaluate(async({original,changed,saved,marks,source,origin})=>{
-    const {BrowserAdapter,storedFile}=await import('/shared/browser-library.js'),adapter=new BrowserAdapter(),url=source==='URL'?'https://source.test/saved.pdf':null;
+  const result=await page.evaluate(async({original,changed,saved,marks,source})=>{
+    const {BrowserAdapter}=await import('/shared/browser-library.js'),adapter=new BrowserAdapter(),url=source==='URL'?'https://source.test/saved.pdf':null;
     const file=bytes=>new File([new Uint8Array(bytes)],'saved.pdf',{type:'application/pdf',lastModified:12345});
-    if(origin!=='new record'){
-      const id=url?'url-'+url:`file-saved.pdf-${original.length}-12345`;
-      await storedFile(id,file(original));await adapter.commit({...adapter.library,books:[{id,title:'Saved',filename:'saved.pdf',sourceUrl:url,tags:[],shelves:[],page:1,pages:2,lastOpened:100}]});
-    }
-    const book=origin==='legacy record opened from library'?adapter.library.books[0]:await adapter.import(file(original),url);
+    const book=await adapter.import(file(original),url);
     const directory=await navigator.storage.getDirectory(),handle=await directory.getFileHandle('saved.pdf',{create:true});
     window.showSaveFilePicker=async()=>handle;
     adapter.saveDraft(book.id,marks);adapter.saveBookmarks(book.id,[{page:2,title:'Keep bookmark',note:'中文'}]);
@@ -58,7 +54,7 @@ for(const origin of ['new record','adopted legacy record','legacy record opened 
     const next=new BrowserAdapter(),reopened=await next.import(file(original),url);
     const count=next.library.books.length,replacement=await next.import(file(changed),url);
     return {same:book.id===reopened.id,count,bytes:Array.from(await next.open(reopened)),draft:next.draft(reopened.id),page:reopened.page,favorite:reopened.favorite,bookmarks:next.bookmarks(reopened.id),replacement:{same:replacement.id===reopened.id,page:replacement.page,bookmarks:next.bookmarks(replacement.id),bytes:Array.from(await next.open(replacement))}};
-  },{original,changed,saved,marks,source,origin});
+  },{original,changed,saved,marks,source});
   expect(result.same).toBe(true);expect(result.count).toBe(1);expect(result.bytes).toEqual(saved);expect(result.draft).toEqual([]);expect(result.page).toBe(2);expect(result.favorite).toBe(true);
   expect(result.bookmarks).toEqual([{page:2,title:'Keep bookmark',note:'中文'}]);expect(result.replacement).toEqual({same:false,page:1,bookmarks:[],bytes:changed});
   expect(readPdfIdeas(await PDFLib.PDFDocument.load(new Uint8Array(result.bytes)),PDFLib)[0].comment).toBe(marks[0].comment);
@@ -82,10 +78,10 @@ test('desktop and extension identities survive a new page session and stay scope
   const result=await page.evaluate(async()=>{
     const library={version:2,revision:0,books:[],shelves:[],tags:[]};let libraryId='one',registrations=0,receive;
     const register=token=>({token:token||'client-'+(++registrations),writerEpoch:'epoch'});
-    globalThis.chrome={webview:{addEventListener:(event,fn)=>receive=fn,postMessage:message=>queueMicrotask(()=>receive({data:{id:message.id,ok:true,value:message.method==='library.init'?{libraryId,library,capabilities:{sharedBookmarks:true}}:register(message.params.token)}}))}};
+    globalThis.chrome={webview:{addEventListener:(event,fn)=>receive=fn,postMessage:message=>queueMicrotask(()=>receive({data:{id:message.id,ok:true,value:message.method==='library.init'?{libraryId,library,capabilities:{}}:register(message.params.token)}}))}};
     const {Adapter}=await import('/desktop/adapter.js');const first=new Adapter();await first.init();sessionStorage.clear();const second=new Adapter();await second.init();libraryId='two';const other=new Adapter();await other.init();
     const {SharedLibraryAdapter}=await import('/extension/shared-library.js');
-    const extension=async()=>{const value=new SharedLibraryAdapter();value.bridge={async connect(){return {libraryId:'extension-library',profile:'Bookmarks'};},async call(method,p){return method==='client.open'?register(p.token):library;}};await value.init();return value.commands.client.token;};
+    const extension=async()=>{const value=new SharedLibraryAdapter();value.bridge={async connect(){return {libraryId:'extension-library',profile:'NotesWriteback'};},async call(method,p){return method==='client.open'?register(p.token):library;}};await value.init();return value.commands.client.token;};
     const a=await extension();sessionStorage.clear();const b=await extension();
     return {desktop:[first.commands.client.token,second.commands.client.token,other.commands.client.token],extension:[a,b],registrations};
   });

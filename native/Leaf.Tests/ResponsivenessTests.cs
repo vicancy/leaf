@@ -25,7 +25,7 @@ internal static class ResponsivenessTests
         }
         finally{release.Set();await discovery;}
         await Task.WhenAll(Enumerable.Range(0,8).Select(_=>Task.Run(()=>catalog.Discover([new(file)]))));
-        Check(catalog.Search(new()).Total==1,"Overlapping direct-open and discovery updates cannot duplicate a book");
+        Check(catalog.WebSearch(new()).Total==1,"Overlapping direct-open and discovery updates cannot duplicate a book");
 
         Console.WriteLine($"Verified {checks} responsiveness checks.");
     }

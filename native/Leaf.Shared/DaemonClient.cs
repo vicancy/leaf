@@ -44,7 +44,7 @@ public sealed class DaemonClient : IAsyncDisposable
                 }
             }
             if(!DaemonWire.SamePath(DaemonWire.Executable(DaemonWire.Peer(pipe,false)),executable))throw new ProtocolException(ErrorCode.Forbidden,"The library endpoint belongs to a different executable.");
-            string? expected=null;int schema=DaemonWire.Schema;string profile="AppOnly";string manifest=Path.Combine(directory,"library.manifest.json");
+            string? expected=null;int schema=DaemonWire.Schema;string profile="NotesWriteback";string manifest=Path.Combine(directory,"library.manifest.json");
             if(File.Exists(manifest))using(var document=JsonDocument.Parse(File.ReadAllText(manifest))){expected=document.RootElement.GetProperty("LibraryId").GetString();schema=document.RootElement.GetProperty("Schema").GetInt32();profile=document.RootElement.GetProperty("Profile").GetString()!;}
             hello??=new(directory,expected,Wire.ProtocolMajor,schema,DaemonWire.Version,profile,scanRoot);
             await FramedJson.WriteAsync(pipe,new{id="hello",method="hello",payload=hello},timeout.Token);

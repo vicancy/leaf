@@ -14,12 +14,12 @@ internal static class BulkCleanupTests
         void Reject(Action action,string label){bool rejected=false;try{action();}catch(Exception e)when(e is ArgumentException or IOException or InvalidOperationException){rejected=true;}Check(rejected,label);}
         try
         {
-            using(var catalog=new Catalog(Path.Combine(area,"legacy.db")))
+            using(var catalog=new Catalog(Path.Combine(area,LibraryStore.StoreName)))
             {
                 string Add(string relative){string path=Path.Combine(area,relative);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.Copy(fixture,path);catalog.Discover([new(path)]);return catalog.FindPath(path)!.Id;}
                 string keep=Add("Books/深入理解计算机系统_扫描副本.pdf"),copy=Add("Downloads/深入理解计算机系统.pdf"),third=Add("Other/third.pdf");
-                catalog.SaveBookmarks(keep,[new(1,"中文书签","保留这条阅读笔记")]);
-                catalog.Metadata(keep,["阅读"],[],"reading",true);catalog.Progress(keep,2,3,true);
+                catalog.BookmarkPage(keep,1,"中文书签","保留这条阅读笔记");
+                catalog.SetMetadata(keep,["阅读"],[],"reading",true);catalog.SetPage(keep,2);
                 var bin=Path.Combine(area,"bin");Directory.CreateDirectory(bin);
                 using var session=new WebCleanupSession(catalog,path=>File.Move(path,Path.Combine(bin,Guid.NewGuid()+".pdf")));
                 var scan=await session.ScanAsync();var group=scan.Groups.Single();
@@ -30,7 +30,7 @@ internal static class BulkCleanupTests
                 string destination=review.Plans[0].FinalPath,old=catalog.Get(keep).Path;
                 var outcome=await session.RecycleAsync(review.Id);
                 Check(outcome.Recycled.SequenceEqual([copy])&&outcome.Renamed?.Single().To==destination&&!File.Exists(old)&&File.Exists(destination),"Cleanup applies the reviewed filename and recycles only the selected copy");
-                Check(catalog.FindPath(destination)!.Id==keep&&catalog.Get(keep).Page==2&&catalog.Get(keep).Tags.SequenceEqual(["阅读"])&&catalog.ReadBookmarks(keep).Single().Title=="中文书签","Renaming retains the stable identity, Unicode bookmarks, tags and reading position");
+                Check(catalog.FindPath(destination)!.Id==keep&&catalog.Get(keep).Page==2&&catalog.Get(keep).Tags.SequenceEqual(["阅读"])&&catalog.SharedBookmarkList(catalog.OpenSharedClient("App"),keep).Items.Single().Title=="中文书签","Renaming retains the stable identity, Unicode bookmarks, tags and reading position");
                 using(var pdf=new PdfDocument(destination))Check(pdf.PageCount>0,"The renamed PDF remains readable by PDFium");
                 scan=await session.ScanAsync();group=scan.Groups.Single();
                 string conflict=Path.Combine(Path.GetDirectoryName(destination)!,"occupied.pdf");File.WriteAllText(conflict,"not the same book");
@@ -39,10 +39,11 @@ internal static class BulkCleanupTests
                 Reject(()=>session.Review(scan.Id,[new(group.Id,[third],keep,"../outside.pdf")]),"A rename cannot escape the retained folder");
                 Reject(()=>session.Review(scan.Id,[new(group.Id,[third],keep,"CON.pdf")]),"Reserved Windows filenames are rejected during review");
                 review=session.Review(scan.Id,[new(group.Id,[third],keep)]);
-                catalog.SaveBookmarks(third,[new(1,"Added after review","")]);
+                catalog.BookmarkPage(third,1,"Added after review","");
                 outcome=await session.RecycleAsync(review.Id);
                 Check(outcome.Recycled.Count==0&&outcome.Failed.Count==1&&File.Exists(catalog.Get(third).Path),"A bookmark added after review blocks recycling at execution");
-                catalog.SaveBookmarks(third,[]);scan=await session.ScanAsync();group=scan.Groups.Single();
+                var added=catalog.SharedBookmarkList(catalog.OpenSharedClient("App"),third).Items.Single();
+                catalog.Send("bookmark.delete",new{documentId=third,bookmarkId=added.BookmarkId,expectedVersion=added.Version});scan=await session.ScanAsync();group=scan.Groups.Single();
                 review=session.Review(scan.Id,[new(group.Id,[third],keep,"renamed-later.pdf")]);
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(destination)!,"renamed-later.pdf"),"arrived after review");
                 outcome=await session.RecycleAsync(review.Id);
@@ -53,7 +54,7 @@ internal static class BulkCleanupTests
                 Check(outcome.Recycled.Count==1&&outcome.Renamed?.Count==1&&Directory.GetFiles(Path.GetDirectoryName(destination)!).Select(Path.GetFileName).Contains(caseName),"A reviewed case-only filename change is applied and reported accurately");
             }
             string shared=Path.Combine(area,"shared");
-            await using(var host=new LegacyLibraryHost(new(shared,null,null),path=>File.Move(path,path+".recycled")))
+            await using(var host=new LibraryHost(new(shared,null,null),path=>File.Move(path,path+".recycled")))
             {
                 var catalog=host.Catalog;catalog.SetSetting("notesAutoWriteback","false");
                 var paths=new[]{"Books/long-note-copy.pdf","Downloads/note.pdf","Third/another.pdf"}.Select(p=>Path.Combine(shared,p)).ToArray();
@@ -77,7 +78,7 @@ internal static class BulkCleanupTests
                 Reject(()=>host.Cleanup.Review(scan.Id,[new(group.Id,[books[2].Id],books[0].Id,"another-name.pdf")]),"An in-progress PDF save prevents renaming its target");
                 catalog.ExecuteSaveJob(job);
                 using(var pdf=new PdfDocument(review.Plans[0].FinalPath))Check(pdf.ReadCanonicalAnnotations().Any(n=>n.Comment=="Saved after renaming"),"Automatic PDF writeback follows the retained file's new path");
-                using var db=new SqliteConnection($"Data Source={Path.Combine(shared,NotesMigration.StoreName)}");db.Open();using var q=db.CreateCommand();q.CommandText="PRAGMA foreign_key_check";using var reader=q.ExecuteReader();Check(!reader.Read(),"Shared cleanup leaves all SQLite ownership relationships intact");
+                using var db=new SqliteConnection($"Data Source={Path.Combine(shared,LibraryStore.StoreName)}");db.Open();using var q=db.CreateCommand();q.CommandText="PRAGMA foreign_key_check";using var reader=q.ExecuteReader();Check(!reader.Read(),"Shared cleanup leaves all SQLite ownership relationships intact");
             }
             Console.WriteLine($"Verified {checks} bulk cleanup checks using temporary SQLite and synthetic PDFs.");
         }

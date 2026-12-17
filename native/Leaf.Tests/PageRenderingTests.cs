@@ -10,12 +10,12 @@ internal static class PageRenderingTests
         using var pdf=new PdfDocument(Path.Combine(root,"native","Leaf.Tests","Fixtures","mixed-pages.pdf"));
         var original=pdf.Render(1,320);
         var pixels=pdf.Render(1,320,includeDetails:false);
-        Check(original.Glyphs.Count>0&&pixels.Glyphs.Count==0&&pixels.Notes.Count==0,"Bitmap-only rendering omits text and annotation extraction");
+        Check(original.Glyphs.Count>0&&pixels.Glyphs.Count==0,"Bitmap-only rendering omits text extraction");
         Check(original.Pixels.AsSpan().SequenceEqual(pixels.Pixels),"Bitmap-only rendering preserves every PDFium pixel");
         Check(string.Concat(pdf.Text(1).Select(g=>g.Text)).Contains("中文阅读测试"),"Chinese glyph extraction remains available independently");
-        using var annotated=new PdfDocument(pdf.Export([new("review",1,9,"#EDC74C",2,[new(.1,.1,.2,.03)],[],"高亮")],[]));
+        using var annotated=new PdfDocument(pdf.ExportCanonical([new("review",0,"highlight",new(Quads:[[[40,180],[140,180],[40,165],[140,165]]]),"高亮","","#EDC74C")],[]));
         var full=annotated.Render(1,320);var bitmap=annotated.Render(1,320,includeDetails:false);
-        Check(full.Notes.Count==1&&bitmap.Notes.Count==0&&full.Pixels.AsSpan().SequenceEqual(bitmap.Pixels),"Skipping metadata keeps visible PDF highlights intact");
+        Check(annotated.ReadCanonicalAnnotations().Count==1&&full.Pixels.AsSpan().SequenceEqual(bitmap.Pixels),"Skipping metadata keeps visible PDF highlights intact");
 
         using var requests=new PageRenderRequests();
         var beforeFetch=requests.Register();requests.Cancel(beforeFetch);

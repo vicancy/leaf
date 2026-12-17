@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 namespace Leaf.Shared;
 
-// Keep large legacy arrays in bounded control messages without repeatedly
+// Keep large payloads in bounded control messages without repeatedly
 // parsing hundreds of KB of JSON at both ends of the local pipe.
 public static class ControlCompression
 {

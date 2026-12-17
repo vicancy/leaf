@@ -9,6 +9,12 @@ export function clampPage(value, total) {
   return Math.max(1, Math.min(total, Number.isFinite(page) ? Math.trunc(page) : 1));
 }
 
+export function readingPercent(page, total) {
+  if(!Number.isFinite(total)||total<1)return 0;
+  const current=clampPage(page,total);
+  return current===total?100:Math.min(99,Math.round(current/total*100));
+}
+
 export function wheelPixels(event, height) {
   return event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
 }

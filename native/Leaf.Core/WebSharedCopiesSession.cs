@@ -17,7 +17,7 @@ public sealed class WebSharedCopiesSession(Catalog catalog):IDisposable
     {
         lock(_gate)
         {
-            Idle();if(!catalog.NotesEnabled)throw new InvalidOperationException("Upgrade this library to shared Notes before sharing records.");
+            Idle();
             _scan=null;_plans=null;_review=null;_cancel?.Dispose();_cancel=new();var token=_cancel.Token;
             var task=Task.Run(()=>
             {

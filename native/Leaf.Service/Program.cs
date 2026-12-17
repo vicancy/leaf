@@ -25,19 +25,13 @@ try
         }
     }
     if(data is null)throw new ArgumentException("A library directory is required.");
-    if(command is not(null or "pause" or "resume" or "stop" or "status" or "backup" or "restore" or "register-native" or "prepare-bookmarks" or "activate-bookmarks" or "prepare-library" or "activate-library" or "prepare-notes" or "activate-notes" or "enable-writeback" or "upgrade-notes"))throw new ArgumentException("Unknown library command.");
-    if(command=="upgrade-notes"){Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(NotesMigration.Upgrade(data)));return 0;}
-    if(command=="enable-writeback"){NotesMigration.EnableWriteback(data);Console.WriteLine("Automatic PDF saving enabled for this library.");return 0;}
-    if(command is "prepare-notes" or "activate-notes"){Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(command=="prepare-notes"?NotesMigration.Prepare(data):NotesMigration.Activate(data)));return 0;}
-    if(command is "prepare-library" or "activate-library"){Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(command=="prepare-library"?LibraryMigration.Prepare(data):LibraryMigration.Activate(data)));return 0;}
-    if(command is "prepare-bookmarks" or "activate-bookmarks")
-    {Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(command=="prepare-bookmarks"?BookmarkMigration.Prepare(data):BookmarkMigration.Activate(data)));return 0;}
+    if(command is not(null or "pause" or "resume" or "stop" or "status" or "backup" or "restore" or "register-native"))throw new ArgumentException("Unknown library command.");
     if(command=="restore"&&restore is null)throw new ArgumentException("Provide --restore <backup.db>.");
     if(restore is not null&&command is not(null or "restore"))throw new ArgumentException("Restore cannot be combined with another library command.");
-    if(restore is not null){LegacyStore.Restore(data,restore);return 0;}
+    if(restore is not null){LibraryStore.Restore(data,restore);return 0;}
     if(command is "pause" or "resume" or "stop" or "status" or "backup")
     {
-        var manifest=LegacyStore.Preflight(data)??throw new InvalidDataException("No registered library exists at this directory.");
+        var manifest=LibraryStore.Preflight(data)??throw new InvalidDataException("No registered library exists at this directory.");
         if(command=="pause")File.WriteAllText(Path.Combine(data,"writes.paused"),"Paused from the Leaf recovery command.");
         if(command=="resume")File.Delete(Path.Combine(data,"writes.paused"));
         if(command=="stop")
@@ -51,8 +45,8 @@ try
             }
             File.Delete(request);
         }
-        if(command=="backup")Console.WriteLine(LegacyStore.Backup(Path.Combine(data,manifest.Store)));
-        else Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new{manifest.LibraryId,manifest.Schema,manifest.Profile,paused=File.Exists(Path.Combine(data,"writes.paused")),command,legacySource=command!="status"?null:manifest.Schema==8?NotesMigration.SourceStatus(data):manifest.Profile=="Library"?LibraryMigration.SourceStatus(data):manifest.Profile=="Bookmarks"?BookmarkMigration.SourceStatus(data):null}));
+        if(command=="backup")Console.WriteLine(LibraryStore.Backup(Path.Combine(data,manifest.Store)));
+        else Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new{manifest.LibraryId,manifest.Schema,manifest.Profile,paused=File.Exists(Path.Combine(data,"writes.paused")),command}));
         return 0;
     }
     if(app is null||!File.Exists(app))throw new ArgumentException("A supported App executable is required.");

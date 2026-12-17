@@ -5,7 +5,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {readFile,writeFile,mkdir,cp} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -42,17 +42,6 @@ try{
   check(opened.pageCount===160&&opened.revision.revisionId===appInfo.revision.revisionId,'Extension reads the same verified PDF revision as App');pages.push(page);
  }
  const documentId=appInfo.book.id,revisionId=appInfo.revision.revisionId;
- const importSource=await readFile(path.join(data,'pdfs','long-document.pdf'));
- const imported=await pages[0].evaluate(async({documentId,sha256,byteLength})=>{
-   const {importBookmarkSnapshot}=await import('./shared/bookmark-import.js'),namespace='qa-notes-'+crypto.randomUUID(),legacyId='verified-browser-pdf';
-   await qaAdapter.bridge.call('document.associate',{namespace,legacyId,documentId,sha256,byteLength});
-   const raw=JSON.stringify(Array.from({length:3},(_,i)=>({id:crypto.randomUUID(),page:1,type:'note',point:[40+i*30,400],comment:'中'.repeat(8000)})));
-   const preview=await importBookmarkSnapshot(qaAdapter.bridge,namespace,legacyId,raw,true,'notes'),first=await importBookmarkSnapshot(qaAdapter.bridge,namespace,legacyId,raw,false,'notes'),again=await importBookmarkSnapshot(qaAdapter.bridge,namespace,legacyId,raw,false,'notes');
-   return{bytes:new TextEncoder().encode(raw).length,preview,first,again,status:await qaAdapter.notesStore.status(documentId)};
- },{documentId,sha256:createHash('sha256').update(importSource).digest('hex').toUpperCase(),byteLength:importSource.length});
- check(imported.bytes>65536&&imported.preview.imported===3&&imported.first.imported===3,'Notes preview and import cross multiple real Native Messaging upload chunks');
- check(imported.again.imported===3,'Repeated production Notes import remains idempotent');
- if(automatic)check(imported.status.state==='library_only','An imported draft is reported as saved in Leaf without claiming original PDF completion');
  const created=await pages[0].evaluate(async({documentId,revisionId})=>qaAdapter.notesStore.create(documentId,revisionId,{id:crypto.randomUUID(),page:1,type:'highlight',quads:[[[20,600],[240,590],[25,580],[245,570]]],comment:'浏览器共享批注 😀',text:'中文跨行选区',color:'#89b6e4'}),{documentId,revisionId});
  check(created.version===1,'Browser creates a canonical Note through production Native Messaging');
  const appNotes=await appPage.evaluate(documentId=>qaCall('annotation.list',{documentId}),documentId);check(appNotes.items.some(n=>n.id===created.id),'App sees the Note created in the browser');

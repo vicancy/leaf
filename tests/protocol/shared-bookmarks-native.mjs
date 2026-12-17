@@ -39,7 +39,7 @@ try{
   check(opened.pageCount===160&&opened.revision.revisionId===appInfo.revision.revisionId,'Extension reads the same verified PDF revision as App');pages.push(page);
  }
  const documentId=appInfo.book.id;
- if(appInfo.status.profile==='Library'){
+ {
   const library=await pages[0].evaluate(()=>qaAdapter.query({})),book=library.books.find(x=>x.id===documentId);
   const patched=await appPage.evaluate(async({client,id,version})=>qaCall('document.patchMetadata',{operationId:crypto.randomUUID(),writerEpoch:client.writerEpoch,documentId:id,expectedVersion:version,changes:{favorite:true}}),{client:appInfo.client,id:documentId,version:book.metadataVersion});
   check(patched.ok,'App commits metadata using the final document identity');
@@ -61,8 +61,6 @@ try{
  results.content=await pages[0].evaluate(async book=>{const start=performance.now();const bytes=await qaAdapter.open(book);const elapsedMs=performance.now()-start;return{bytes:bytes.length,elapsedMs,transferMs:qaAdapter.lastTransfer.elapsedMs,mibPerSecond:bytes.length/1048576/(qaAdapter.lastTransfer.elapsedMs/1000)};},largeBook);
  check(results.content.mibPerSecond>=6,'Production Native Messaging fixed PDF throughput meets the 6 MiB/s gate');
  await pages[0].evaluate(book=>qaAdapter.open(book),appInfo.book);
- const importResult=await pages[0].evaluate(async()=>{const {importBookmarkSnapshot,readImportRaw}=await import('./shared/bookmark-import.js');const raw='[{browser-invalid '+ '中文😀'.repeat(30000),namespace='browser-large-'+crypto.randomUUID();const preview=await importBookmarkSnapshot(qaAdapter.bridge,namespace,'missing',raw,true);const result=await importBookmarkSnapshot(qaAdapter.bridge,namespace,'missing',raw);let offset=0,item;while(!item){const rows=await qaAdapter.bridge.call('migration.review',{offset});if(!rows.length)throw new Error('Missing large import review');item=rows.find(x=>x.namespace.startsWith(namespace));offset+=rows.length;}return{preview:preview.unresolved,unresolved:result.unresolved,identical:await readImportRaw(qaAdapter.bridge,item)===raw};});
- check(importResult.preview===1&&importResult.unresolved===1&&importResult.identical,'Real browser imports and retrieves a large unresolved Unicode snapshot');
  const create=(page,number,title)=>page.evaluate(({id,number,title})=>qaAdapter.bookmarkStore.save(id,{page:number,title,note:'initial'}),{id:documentId,number,title});
  const a=await appPage.evaluate(({documentId,client,revisionId,base})=>qaCall('bookmark.create',{operationId:crypto.randomUUID(),writerEpoch:client.writerEpoch,documentId,revisionId,pageIndex:base-1,title:'App bookmark',note:'initial'}),{documentId,client:appInfo.client,revisionId:appInfo.revision.revisionId,base});check(a.ok,'App creates a shared bookmark');
  const [b,c]=await Promise.all([create(pages[0],base+1,'Browser one'),create(pages[1],base+2,'Browser two')]);
@@ -73,7 +71,7 @@ try{
  ]);
  const rows=await pages[0].evaluate(id=>qaAdapter.bookmarkStore.list(id),documentId);check(['App changed','Browser one changed','Browser two changed'].every(note=>rows.some(x=>x.note===note)),'Three simultaneous independent edits survive across App and extension');
  const conflict=await pages[1].evaluate(async({id,item})=>{try{await qaAdapter.bookmarkStore.save(id,{existing:item,page:item.pageIndex+1,title:item.title,note:'stale input'});return null;}catch(error){return{code:error.code,version:item.version,note:item.note};}},{id:documentId,item:b});check(conflict.code==='Conflict'&&conflict.note==='initial','Conflicting browser input is retained without automatic overwrite');
- const denied=await pages[0].evaluate(async()=>{try{await qaAdapter.bridge.call('library.commit',{revision:0,books:[]});return false;}catch(e){return e.code==='Forbidden';}});check(denied,'Shared extension cannot invoke legacy metadata writer');
+ const denied=await pages[0].evaluate(async()=>{try{await qaAdapter.bridge.call('library.discovery',{action:'mark-seen'});return false;}catch(e){return e.code==='Forbidden';}});check(denied,'Shared extension cannot modify desktop discovery state');
  const cdp=await browser.newCDPSession(pages[0]);await cdp.send('ServiceWorker.enable');await cdp.send('ServiceWorker.stopAllWorkers');await pause(200);
  const afterRestart=await pages[0].evaluate(async id=>{await qaAdapter.commands.connect();return qaAdapter.bookmarkStore.list(id);},documentId);check(afterRestart.length===rows.length,'Actual background worker restart reconnects and reloads the shared snapshot');
  closeApp();for(let i=0;i<100&&!appExited;i++)await pause(100);check(appExited,'The test App closes normally');

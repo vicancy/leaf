@@ -1,4 +1,4 @@
-// Real registered R1 daemon/relay, isolated browser profile; no UI automation.
+// Real registered daemon/relay, isolated browser profile; no UI automation.
 import {chromium} from 'playwright';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
@@ -14,8 +14,8 @@ const manifest=JSON.parse(await readFile(path.join(data,'library.manifest.json')
 const root=path.join(data,'native-'+channel+'-'+randomUUID()),extension=path.join(root,'extension');await mkdir(extension,{recursive:true});
 const hostName='com.leaf.reader.g1a_'+randomUUID().replaceAll('-','');
 const origin=`chrome-extension://${profile.id}/`;
-const hello={dataDirectory:data,libraryId:manifest.LibraryId,protocolMajor:1,schema:5,binaryVersion:'0.3.4',profile:'AppOnly'};
-await writeFile(path.join(extension,'manifest.json'),JSON.stringify({manifest_version:3,name:'Leaf App-only bridge verification',version:'0.3.4',key:profile.key,permissions:['nativeMessaging'],background:{service_worker:'worker.js'}}));
+const hello={dataDirectory:data,libraryId:manifest.LibraryId,protocolMajor:1,schema:manifest.Schema,binaryVersion:'0.3.9',profile:manifest.Profile};
+await writeFile(path.join(extension,'manifest.json'),JSON.stringify({manifest_version:3,name:'Leaf desktop bridge verification',version:'0.3.9',key:profile.key,permissions:['nativeMessaging'],background:{service_worker:'worker.js'}}));
 await writeFile(path.join(extension,'page.html'),'<!doctype html><title>Leaf isolated verification</title><script src="page.js"></script>');
 await writeFile(path.join(extension,'page.js'),'globalThis.verify=()=>chrome.runtime.sendMessage({run:true});');
 await writeFile(path.join(extension,'worker.js'),`
@@ -27,7 +27,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   port.onDisconnect.addListener(()=>{const error=new Error(chrome.runtime.lastError?.message||'disconnected');for(const p of pending.values())p.reject(error);});
   const call=(id,method,payload)=>new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});port.postMessage({id,method,payload});});
   try{const welcome=await call('hello','hello',${JSON.stringify(hello)});if(!welcome.ok)throw new Error(JSON.stringify(welcome));
-   const status=await call('status','daemon.status',{}),write=await call('write','draft.write',{id:'legacy-reading',marks:[]}),pause=await call('pause','daemon.pause',{});
+   const status=await call('status','daemon.status',{}),write=await call('write','library.discovery',{action:'mark-seen'}),pause=await call('pause','daemon.pause',{});
    return {welcome,status,write,pause};
   }finally{port.disconnect();}
  })().then(result=>respond({ok:true,...result}),e=>respond({ok:false,error:e.message}));return true;

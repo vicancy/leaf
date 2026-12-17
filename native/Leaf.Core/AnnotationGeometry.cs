@@ -42,23 +42,3 @@ public sealed record PdfPageManifest(int PageIndex,double[] MediaBox,double[] Cr
         return [(m[3]*(x-m[4])-m[2]*(y-m[5]))/det,(-m[1]*(x-m[4])+m[0]*(y-m[5]))/det];
     }
 }
-
-public static class LegacyAnnotationGeometry
-{
-    public static AnnotationGeometry Convert(WebMark mark,PdfPageManifest page,bool normalized,bool sourceVerified)
-    {
-        if(!sourceVerified||mark.Page!=page.PageIndex+1)throw new InvalidDataException("The draft's source revision and viewport must be verified before conversion.");
-        double[] Point(double[] p)
-        {if(p.Length!=2||p.Any(v=>!double.IsFinite(v)))throw new InvalidDataException("Invalid legacy point.");return normalized?page.ToPdf(p[0],p[1]):[..p];}
-        var kind=mark.Region?"region":mark.Type;
-        AnnotationGeometry value=kind switch
-        {
-            "highlight" or "underline"=>new(Quads:mark.Quads?.Select(q=>q.Select(Point).ToArray()).ToArray()),
-            "region" when mark.Quads is {Length:1}=>new(Quad:mark.Quads[0].Select(Point).ToArray()),
-            "note"=>new(Point:Point(mark.Point??[])),
-            "ink"=>new(Paths:[(mark.Points??[]).Select(Point).ToArray()],Width:mark.Width),
-            _=>throw new InvalidDataException("Unsupported legacy annotation geometry.")
-        };
-        value.Validate(kind);return value;
-    }
-}

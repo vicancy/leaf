@@ -13,7 +13,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 @keyframes picker-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#open-pdf[aria-busy=true]::before{animation:none}}
 @media(max-width:480px){#open-pdf[aria-busy=true]::before{left:9px}}
-.topbar-label{margin-right:8px}
+
 .search-field{max-width:560px;background:var(--surface)}
 .library-content{padding:28px 36px 16px;scrollbar-gutter:stable}
 .library-heading{gap:16px;min-height:64px;margin-bottom:20px;align-items:center}
@@ -29,7 +29,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 .sidebar-scroll section{margin-bottom:24px}
 .nav-item{min-height:40px;border-radius:6px}
 .nav-item[aria-current=page]{box-shadow:inset 2px 0 var(--ink)}
-.nav-item small,.page-controls,.book-progress,.library-foot{font-variant-numeric:tabular-nums}
+.nav-item small,.page-controls,.book-progress{font-variant-numeric:tabular-nums}
 .sidebar-foot{display:flex;flex-wrap:wrap;gap:6px;padding:12px 0}
 .sidebar-foot .quiet-button{height:32px;padding:0 9px;font-size:14px}
 .sidebar-foot p{font-size:14px;line-height:1.55}
@@ -58,16 +58,9 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 #folder-nav .folder-parent:has(.folder-menu):hover>.nav-item,#folder-nav .folder-parent:has(.folder-menu):focus-within>.nav-item,#folder-nav .folder-parent:has(.folder-menu[aria-expanded=true])>.nav-item{padding-right:36px}
 .folder-menu svg{width:16px;height:16px}
 .folder-parent button:focus-visible{outline-offset:-2px}
-.continue-book{margin-bottom:20px;padding:16px 20px;gap:16px;border-color:var(--line);min-height:96px;border-radius:8px}
-.continue-book .book-cover{height:60px;width:43px}
-.continue-copy{gap:4px}
-.continue-copy .eyebrow{font-size:14px;font-weight:400;letter-spacing:0;color:var(--muted)}
-.continue-copy>strong{font:700 18px/1.4 var(--sans);white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.continue-copy>span:last-child{font-size:14px}
-.continue-action{font-size:14px;gap:8px}
+
 .library-controls{height:52px;gap:16px;margin-bottom:0}
-.filter-tabs{gap:24px}
-.filter-tabs>button{min-height:40px}
+
 .list-options select{font-size:14px;width:118px;max-width:118px;padding:8px 4px}
 .list-options .icon-button{height:34px;width:34px}
 .list-options .icon-button svg{width:18px;height:18px}
@@ -83,14 +76,13 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 .book-copy{gap:5px;padding:2px 0}
 .book-copy>strong{font-size:16px;line-height:1.4;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .book-copy>span{font-size:14px;max-width:none!important;line-height:1.45}
-.book-folder{font-size:14px;line-height:1.4;min-height:36px;gap:8px}
-.book-folder svg{width:16px;height:16px}
+
 .book-progress{font-size:14px;line-height:1.45}
 .row-actions{gap:4px}
 .row-actions .icon-button{width:36px;height:36px}
 .row-actions svg{width:17px;height:17px}
 .favorite-button[aria-pressed=false]{opacity:.7}
-.library-foot{padding:20px 8px;font-size:14px}
+
 .empty-state{padding:64px 24px;max-width:490px;margin:0 auto}
 .empty-state p{font-size:15px;line-height:1.65}
 .cover-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:28px 24px;padding:28px 8px}
@@ -102,7 +94,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 .cover-grid .row-actions{position:static;align-self:flex-end;margin-top:-42px}
 .cover-grid .row-actions .icon-button{width:36px;height:36px}
 .cover-grid .book-progress{padding-right:80px;min-height:42px;display:flex;align-items:center}
-.cover-grid .book-cover{align-self:flex-start;box-shadow:1px 3px 5px #00000012}
+
 .cover-grid .book-row[data-current=true]{box-shadow:none}
 .reader-toolbar{gap:3px;padding:0 12px}
 .reader-toolbar .icon-button{width:34px;height:36px}
@@ -118,9 +110,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline-offset:1px}
 .menu-content>button{min-height:40px}
 .menu-zoom{display:flex;align-items:center;gap:4px;padding:8px;border-top:1px solid var(--line);margin-top:6px}
 .menu-zoom>span{margin-right:auto;font-size:14px}
-.reader-tool-options{display:none;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px}
-.reader-tool-options>button{display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:10px;border-radius:4px;font-size:14px;min-height:40px}
-.reader-tool-options>button[aria-pressed=true]{background:var(--accent-soft);box-shadow:inset 2px 0 var(--ink)}
+
 .reader-sidebar-top .icon-button{height:32px;width:32px}
 .page-index button{min-height:56px}
 .annotation-card .icon-button{width:34px;height:34px}
@@ -141,17 +131,13 @@ button:not(:disabled):active{background:var(--accent-soft)}
   .library-shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}
   .library-content{padding:24px 24px 16px}
   .list-header,.book-row{grid-template-columns:minmax(180px,1fr) 112px 76px;column-gap:12px}
-  .book-folder,.list-header>span:nth-child(2){display:none}
-  .filter-tabs{gap:18px}
-  .continue-action{font-size:0;gap:0}
-  .continue-action svg{width:20px}
+  .list-header>span:nth-child(2){display:none}
   .reader-toolbar #undo-mark{display:none}
   .reader-toolbar .icon-button{width:32px}
   .reader-toolbar .divider{margin:0 3px}
 }
 @media(max-width:850px){
   .library-topbar{padding:0 16px}
-  .topbar-label{display:none}
   .reader-title{padding:0 4px}
   .reader-toolbar .zoom-controls{display:none}
   .reader-end{margin-left:0}
@@ -166,7 +152,6 @@ button:not(:disabled):active{background:var(--accent-soft)}
   .library-heading{margin-bottom:16px}
   .reader-title{display:block}
   .reader-toolbar .annotation-tools{display:none}
-  .reader-tool-options{display:block}
   .reader-toolbar #show-notes{display:inline-flex}
   .reader-toolbar .icon-button{width:34px}
   .reader-sidebar{top:56px}
@@ -179,10 +164,6 @@ button:not(:disabled):active{background:var(--accent-soft)}
   .search-field input{font-size:14px}
   .library-heading{flex-wrap:wrap;gap:12px}
   .library-heading h1{font-size:24px}
-  .continue-book{padding:14px;gap:12px}
-  .continue-copy>strong{font-size:16px}
-  .continue-copy>span:last-child{display:block}
-  .continue-book .book-cover{height:56px;width:40px}
   .library-controls{gap:8px}
   #status-filters{display:none}
   #status-select{display:block;min-width:0;max-width:136px}
@@ -196,10 +177,8 @@ button:not(:disabled):active{background:var(--accent-soft)}
   .book-copy>span{font-size:14px}
   .book-open{gap:12px}
   .row-actions{align-self:start;padding-top:4px}
-  .library-foot>span:last-child{display:none}
   .cover-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:24px 16px}
   .cover-grid .book-progress{position:static}
-  .cover-grid .book-cover{max-width:100%}
   .cover-grid .row-actions{align-self:flex-end;padding:0}
   .reader-title{display:none}
   .reader-toolbar #show-notes{display:none}
@@ -212,19 +191,18 @@ button:not(:disabled):active{background:var(--accent-soft)}
   .row-actions .icon-button,.cover-grid .row-actions .icon-button,.section-caption .icon-button,.list-options .icon-button{height:44px;width:44px}
   .reader-toolbar .icon-button,.reader-end .quiet-button{height:44px;min-width:44px}
   .reader-toolbar .annotation-tools{display:none}
-  .reader-tool-options{display:block}
   .reader-toolbar .zoom-controls{display:none}
   .reader-toolbar #undo-mark{display:none}
   .row-actions{gap:0}
   .list-header,.book-row{grid-template-columns:minmax(0,1fr) 96px}
-  .book-folder,.list-header>span:nth-child(2),.list-header>span:nth-child(3){display:none}
+  .list-header>span:nth-child(2),.list-header>span:nth-child(3){display:none}
   .book-row{position:relative;padding-bottom:28px}
   .book-progress{position:absolute;left:72px;bottom:8px}
   .cover-grid .book-progress{position:static}
   .cover-grid .book-progress{padding-right:96px}
   .library-controls .list-options select{width:96px;max-width:96px}
   #status-select{max-width:124px}
-  .menu-content>button,.reader-tool-options>button{min-height:44px}
+  .menu-content>button{min-height:44px}
 }
 .sidebar-resizer{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;z-index:3}
 .sidebar-resizer::after{content:'';position:absolute;right:0;top:0;bottom:0;width:2px;background:var(--line)}

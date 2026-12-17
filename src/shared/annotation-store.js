@@ -29,7 +29,7 @@ export class SharedAnnotationStore {
 // Failed intents remain visible until explicitly retried or discarded by the user.
 export class SharedNotesController {
   constructor(reader,store,{onStatus=()=>{}}={}){
-    Object.assign(this,{reader,store,onStatus});this.records=new Map();this.pending=new Map();this.errors=new Map();this.history=[];this.future=[];this.queue=Promise.resolve();this.generation=0;
+    Object.assign(this,{reader,store,onStatus});this.records=new Map();this.pending=new Map();this.errors=new Map();this.tasks=new Map();this.history=[];this.future=[];this.queue=Promise.resolve();this.generation=0;
     store.subscribe(message=>{if(message.event==='disconnected'){this.onStatus('Disconnected · unsent input is kept');return;}if(message.documentId===this.documentId)this.refresh().catch(error=>this.onStatus(error.message));});
     this.statusTimer=setInterval(()=>{if(this.documentId&&!this.pending.size)this.status().catch(()=>{});},1500);this.statusTimer.unref?.();
   }
@@ -67,7 +67,9 @@ export class SharedNotesController {
         if(!['create','update'].includes(operation.type))try{await this.refresh();}catch{}
         this.onStatus(error.code==='Conflict'?'Conflict · retry or discard the note change':error.message);this.draw();return null;
       }
-    });this.queue=task.then(()=>{});return task;
+    });
+    const completion=task.finally(()=>{if(this.tasks.get(id)===completion)this.tasks.delete(id);});
+    this.tasks.set(id,completion);this.queue=completion.then(()=>{});return completion;
   }
   add(mark){const added={id:crypto.randomUUID(),color:this.reader.color,...mark};const documentId=this.documentId,revisionId=this.revisionId;this.enqueue(added.id,added,operation=>this.store.create(documentId,revisionId,added,operation),{type:'create'});return added;}
   update(id,values,version){
@@ -117,7 +119,13 @@ export class SharedNotesController {
       return null;
     }
   }
-  remove(id){const before=this.records.get(id);if(!before)return;const documentId=this.documentId;return this.enqueue(id,{...annotationMark(before),deleted:true},operation=>this.store.remove(documentId,before,operation),{type:'remove',before,expectedVersion:before.version});}
+  remove(id){
+    // The accepted version must include any save already in flight for this Note.
+    if(this.tasks.has(id))return this.flushNote(id).then(()=>this.remove(id));
+    if(this.errors.has(id))return Promise.reject(this.errors.get(id));
+    const before=this.records.get(id);if(!before)return;const documentId=this.documentId;
+    return this.enqueue(id,{...annotationMark(before),deleted:true},operation=>this.store.remove(documentId,before,operation),{type:'remove',before,expectedVersion:before.version});
+  }
   reanchor(id,pageIndex){const before=this.records.get(id);if(!before)return;const documentId=this.documentId,revisionId=this.revisionId;return this.enqueue(id,{...annotationMark(before),page:pageIndex+1},operation=>this.store.reanchor(documentId,before,revisionId,pageIndex,operation),{type:'reanchor',before,expectedVersion:before.version,history:false});}
   async inverse(from,to){
     if(this.pending.size||!from.length)return;const entry=from.at(-1),current=this.records.get(entry.after.id);if(!current)return;
@@ -128,7 +136,8 @@ export class SharedNotesController {
   }
   undo(){return this.inverse(this.history,this.future);}
   redo(){return this.inverse(this.future,this.history);}
-  async flush(){await this.queue;if(this.errors.size)throw this.errors.values().next().value;}
+  async flushNote(id){while(this.tasks.has(id))await this.tasks.get(id);if(this.errors.has(id))throw this.errors.get(id);return this.records.get(id);}
+  async flush(){let queue;do{queue=this.queue;await queue;}while(queue!==this.queue);if(this.errors.size)throw this.errors.values().next().value;}
   get dirty(){return this.pending.size>0;}
   discard(id){this.pending.delete(id);this.errors.delete(id);this.onStatus(this.pending.size?'Unsent note changes':'Saved in Leaf');this.draw();void this.status().catch(()=>{});}
   async export(){await this.flush();return this.store.export(this.documentId);}

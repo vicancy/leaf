@@ -1,0 +1,18 @@
+#print-dialog .print-options{display:grid;gap:9px;font-size:14px}
+#print-dialog select,#print-dialog input{padding:10px;width:100%;font:inherit;color:var(--ink);background:var(--paper,var(--bg));border:1px solid var(--line);border-radius:5px}
+#print-dialog progress{display:block;width:100%;margin-top:12px;accent-color:var(--accent)}
+#leaf-print-pages{display:none}
+@media print {
+  html:has(#leaf-print-pages),body:has(>#leaf-print-pages){
+    display:block!important;height:auto!important;overflow:visible!important;
+    margin:0;padding:0;background:white;color-scheme:light;
+  }
+  body:has(>#leaf-print-pages)>:not(#leaf-print-pages){display:none!important}
+  #leaf-print-pages{display:block;print-color-adjust:exact}
+  /* Chromium rounds the paper and image independently. Keep that last fractional
+     pixel inside the sheet so it cannot generate an extra blank page. */
+  #leaf-print-pages>div{position:relative;break-inside:avoid;overflow:hidden;height:calc(var(--sheet-height) - 1px)}
+  #leaf-print-pages>div+div{break-before:page}
+  #leaf-print-pages img,#leaf-print-pages svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  #leaf-print-pages svg{mix-blend-mode:multiply}
+}

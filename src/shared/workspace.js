@@ -14,6 +14,8 @@ import { clarityMarkup } from './reader-clarity.js';
 import { initializePageClarity } from '../page-clarity.js';
 import { attachSidebarResize } from './sidebar-resize.js';
 import { initializeReaderToolbar } from './reader-toolbar.js';
+import { readingPercent } from '../reading-layout.js';
+import { printPdf } from './pdf-print.js';
 
 export async function mountWorkspace(adapter) {
 await adapter.init?.();
@@ -33,6 +35,7 @@ function save() {Promise.resolve().then(()=>adapter.progress?adapter.progress(st
 
 $('app').innerHTML=`
 <link rel="stylesheet" href="shared/reader-tools.css">
+<link rel="stylesheet" href="shared/print.css">
 <div id="library-shell" class="library-shell">
   <header class="library-topbar"><a class="brand" href="${adapter.homeUrl||'index.html'}" aria-label="Leaf library"><img src="shared/leaf.svg" alt="" width="30" height="30"><span>Leaf<span class="brand-period">.</span></span></a>${button('toggle-library-sidebar','sidebar','Toggle library sidebar','aria-controls="library-sidebar" aria-expanded="true"')}
     <div class="search-field">${icon('search')}<input id="library-search" type="search" aria-label="Search library" placeholder="Search books, folders, tags…" autocomplete="off"><kbd>Ctrl K</kbd></div>
@@ -63,6 +66,7 @@ $('app').innerHTML=`
     ${button('back-library','back','Back to library')}${button('toggle-reader-sidebar','sidebar','Toggle reading sidebar','aria-controls="reader-sidebar" aria-expanded="false"')}
     <span class="reader-title" id="reader-title"></span><span class="divider"></span>
     <div class="page-controls">${button('previous-page','left','Previous page')}<input id="page-number" type="number" min="1" value="1" aria-label="Page number"><span id="page-total">/ 2</span>${button('next-page','right','Next page')}</div>
+    <div id="reading-progress" class="reading-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="reading-progress-track" aria-hidden="true"><span id="reading-progress-fill"></span></span><span id="reading-progress-label" aria-hidden="true">0%</span></div>
     ${button('bookmark-page','bookmark','Bookmark this page (Ctrl D)','aria-pressed="false" disabled')}
     <span class="divider"></span><div class="zoom-controls">${button('zoom-out','minus','Zoom out')}<select id="zoom-select" aria-label="Page size"><option value="page">Fit page</option><option value="width">Fit width</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select>${button('zoom-in','plus','Zoom in')}</div>
     <div class="reader-end">
@@ -70,10 +74,13 @@ $('app').innerHTML=`
     <details id="reading-options" class="reader-menu"><summary class="icon-button" title="More reading options" aria-label="More reading options">${icon('more')}</summary><div class="menu-content">
       <button id="menu-show-notes">${icon('notes')}Notes (I)</button>
       <button id="menu-show-bookmarks">${icon('bookmark')}Bookmarks</button>
+      <button id="menu-print-pdf">${icon('print')}Print (Ctrl+P)</button>
       <button id="menu-undo-mark" disabled>${icon('undo')}Undo annotation</button>
       <div class="menu-zoom"><span>Zoom</span>${button('menu-zoom-out','minus','Zoom out')}${button('menu-zoom-in','plus','Zoom in')}</div>
       <button id="menu-fit-page">Fit page</button><button id="menu-fit-width">Fit width</button>
+      <button id="toggle-page-whitespace" aria-pressed="${state.hideWhitespace}">Hide page whitespace</button>
       <button id="toggle-page-mode">${icon('book')}Single-page view</button><button id="focus-reader">${icon('focus')}Focus mode (F)</button><button id="reader-theme">${icon('moon')}Toggle theme</button><button id="reader-find">${icon('search')}Find in PDF</button><button id="reader-outline">${icon('list')}Contents</button><button id="reader-tags">${icon('tag')}Tags</button><button id="reader-shelves">${icon('shelf')}Manage shelves</button>${adapter.saveOriginal?'<button id="save-original">Save PDF (Ctrl S)</button>':''}</div></details>
+    <button id="print-pdf" class="icon-button" title="Print (Ctrl+P)" aria-label="Print" aria-keyshortcuts="Control+p Meta+p">${icon('print')}</button>
     <button id="export-pdf" class="icon-button" title="Download PDF with your annotations" aria-label="Save copy">${icon('download')}</button></div>
     </div>
     <div id="annotation-toolbar" class="reader-actions" role="group" aria-label="Reading and annotation tools">
@@ -94,7 +101,7 @@ const toolbar=initializeReaderToolbar({state,save:savePreferences});
 const ideas=createReaderNotes({getReader:()=>reader,container:$('reader-sidebar-content'),shell:$('reading-shell'),show:()=>showReaderSidebar(true,'notes'),toast});
 const pdfSearch=createReaderSearch({getReader:()=>reader,getDocumentId:()=>state.book?.id,getRevision:()=>reader?.session?.revisionId??reader?.pdf,container:$('reader-sidebar-content')});
 let sidebarRequest=0;
-const bookmarks=createReaderBookmarks({adapter,container:$('reader-sidebar-content'),button:$('bookmark-page'),getPage:()=>reader?.reader?.page||1,getPageCount:()=>reader?.pdf?.numPages||0,goTo:page=>reader?.reader.goTo(page),show:()=>showReaderSidebar(true,'bookmarks'),prepare:async()=>!state.busy&&!reader?.drawing&&!reader?.capturing&&await ideas.leave(),toast});
+const bookmarks=createReaderBookmarks({adapter,container:$('reader-sidebar-content'),button:$('bookmark-page'),getPage:()=>reader?.reader?.page||1,getPageCount:()=>reader?.pdf?.numPages||0,goTo:page=>reader?.reader.goTo(page),show:()=>showReaderSidebar(true,'bookmarks'),prepare:async()=>!state.busy&&!reader?.drawing&&await ideas.leave(),toast});
 let clarityEnabled=true,draftError=false;
 const clarity=initializePageClarity((enabled,restoring)=>{clarityEnabled=enabled;if(reader){reader.clarityEnabled=enabled;if(!restoring)reader.reader?.setClarity(enabled);}},{perDocument:true,onError:()=>toast('Clarity settings could not be saved for this PDF.')});
 try{document.body.classList.toggle('dark',localStorage.getItem('leaf-theme')==='dark');}catch{}
@@ -103,7 +110,7 @@ for(const swatch of document.querySelectorAll('[data-annotation-color]'))swatch.
 $('pen-width').onchange=()=>{if(reader)reader.penWidth=Number($('pen-width').value);const label='Pen width: '+$('pen-width').selectedOptions[0].textContent;$('pen-width-button').title=label;$('pen-width-button').setAttribute('aria-label',label);};
 $('pen-width-settings').addEventListener('beforetoggle',event=>{if(event.newState==='open'){const bounds=$('pen-width-button').getBoundingClientRect();$('pen-width-settings').style.left=Math.max(12,Math.min(innerWidth-192,bounds.left))+'px';$('pen-width-settings').style.top=bounds.bottom+8+'px';}});
 $('pen-width-settings').addEventListener('toggle',event=>$('pen-width-button').setAttribute('aria-expanded',event.newState==='open'));
-window.addEventListener('beforeunload',event=>{if(reader?.sharedNotes?.dirty||ideas.dirty||bookmarks.dirty||draftError||reader?.capturing||reader?.drawing||reader?.saving){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(reader?.sharedNotes?.dirty||ideas.dirty||bookmarks.dirty||draftError||reader?.drawing||reader?.saving){event.preventDefault();event.returnValue='';}});
 
 const covers=createLibraryCovers($('library-content'),adapter.cover?.bind(adapter));
 attachSidebarResize({sidebar:$('library-sidebar'),handle:$('library-sidebar-resizer'),width:state.libraryWidth,save:width=>{state.libraryWidth=width;savePreferences();}});
@@ -305,12 +312,17 @@ const controls=createLibraryControls({getLibrary:editableLibrary,commit,getFilte
 $('add-shelf').onclick=event=>controls.open({anchor:event.currentTarget,createShelf:true,panel:'shelf'});
 $('add-filter').onclick=event=>controls.open({anchor:event.currentTarget,filter:true});
 async function runReaderAction(action){
-  if(state.busy||reader?.capturing||reader?.drawing||reader?.saving)return false;
+  if(state.busy||reader?.drawing||reader?.saving)return false;
   state.busy=true;
   const saveButtons=[$('export-pdf'),$('save-original')].filter(Boolean);
+  $('print-pdf').disabled=$('menu-print-pdf').disabled=true;
   for(const button of saveButtons)button.disabled=true;
   try{if(!await ideas.leave())return false;return await action();}
-  finally{state.busy=false;for(const button of saveButtons)button.disabled=!!reader?.encrypted;}
+  finally{
+    state.busy=false;
+    $('print-pdf').disabled=$('menu-print-pdf').disabled=!reader?.pdf;
+    for(const button of saveButtons)button.disabled=!!reader?.encrypted;
+  }
 }
 function askPassword(incorrect) {
   return new Promise(resolve=>{
@@ -323,10 +335,14 @@ async function initReader() {
   if(reader)return;
   const { WebReader }=await import('./web-reader.js');
   const Reader=adapter.Reader||WebReader;
-  reader=new Reader({adapter,container:$('document-scroll'),pages:$('pages'),onProgress:(view,total)=>{
+  reader=new Reader({adapter,container:$('document-scroll'),pages:$('pages'),hideWhitespace:state.hideWhitespace,onWhitespaceChange:hidden=>{state.hideWhitespace=hidden;updateWhitespaceControl();savePreferences();},onProgress:(view,total)=>{
     if(!view||!state.book||$('reading-shell').hidden)return;
     const pageChanged=state.book.page!==view.number||state.book.pages!==total;
     $('page-number').value=view.number;$('page-number').max=total;$('page-total').textContent='/ '+total;
+    const percent=readingPercent(view.number,total),description=`Page ${view.number} of ${total} · ${percent}%`;
+    $('reading-progress').setAttribute('aria-valuenow',percent);$('reading-progress').setAttribute('aria-valuetext',description);$('reading-progress').title=description;
+    $('reading-progress').dataset.complete=String(view.number===total);$('reading-progress-fill').style.transform=`scaleX(${percent/100})`;$('reading-progress-label').textContent=percent+'%';
+    updateWhitespaceControl();
     if(reader?.reader){const fit=reader.reader.fit;if(fit==='custom'){let option=$('zoom-select').querySelector('[data-custom]');if(!option){option=document.createElement('option');option.dataset.custom='true';option.value='custom';$('zoom-select').append(option);}option.textContent=Math.round(view.scale*100)+'%';$('zoom-select').value=option.value;}else $('zoom-select').value=fit;}
     $('previous-page').disabled=view.number===1;$('next-page').disabled=view.number===total;
     state.book.page=view.number;state.book.pages=total;
@@ -351,12 +367,12 @@ async function openBook(book) {
   return runReaderAction(async()=>{
     let switching=false;
     try {
-      await reader?.sharedNotes?.flush();await adapter.draftQueue;controls.close();
+      await reader?.sharedNotes?.flush();controls.close();
       if(state.view==='library')state.libraryScroll=$('library-content').scrollTop;$('loading-text').textContent='Opening '+book.title+'…';$('loading-overlay').hidden=false;
       await initReader();switching=true;await closeReaderSession();
       const bytes=await adapter.open(book);
       state.book=book;$('library-shell').hidden=true;$('reading-shell').hidden=false;
-      ideas.reset();bookmarks.reset();reader.annotationsReadOnly=adapter.notesManaged?.(book.id)??false;clarity.setDocument(book.id);await reader.open(bytes,await adapter.draft(book.id),book.page||1);if(reader.sharedNotes){reader.notesReadOnlyReason=reader.session?.notesReadOnlyReason||adapter.notesReadOnlyReason;reader.annotationsReadOnly=!!reader.notesReadOnlyReason;await reader.sharedNotes.load(book.id,reader.session?.revisionId||adapter.revisions.get(book.id).revisionId);}await bookmarks.load(book.id);
+      ideas.reset();bookmarks.reset();clarity.setDocument(book.id);await reader.open(bytes,await adapter.draft?.(book.id)??[],book.page||1);if(reader.sharedNotes){reader.notesReadOnlyReason=reader.session?.notesReadOnlyReason||adapter.notesReadOnlyReason;reader.annotationsReadOnly=!!reader.notesReadOnlyReason;await reader.sharedNotes.load(book.id,reader.session?.revisionId||adapter.revisions.get(book.id).revisionId);}await bookmarks.load(book.id);
       state.view='reader';book.lastOpened=Date.now();save();$('reader-title').textContent=book.title;document.title=book.title+' · Leaf';$('reader-title').title=book.filename;
       $('zoom-select').value=reader.reader.fit;$('export-pdf').disabled=reader.encrypted;if($('save-original'))$('save-original').disabled=reader.encrypted;setTool('select');$('document-scroll').focus({preventScroll:true});renderReaderSidebar();
       if(reader.encrypted)toast(reader.readOnlyReason||'Encrypted PDF · reading only in this preview.');
@@ -378,7 +394,7 @@ $('file-picker').onchange=async event=>{
 window.addEventListener('dragover',event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault();});
 window.addEventListener('drop',async event=>{
   if(!event.dataTransfer.types.includes('Files')||!adapter.import)return;
-  event.preventDefault();if(state.busy||reader?.drawing||reader?.capturing)return;
+  event.preventDefault();if(state.busy||reader?.drawing)return;
   const item=[...event.dataTransfer.items].find(item=>item.kind==='file'),file=item?.getAsFile();if(!file)return;
   if(!/\.pdf$/i.test(file.name)&&file.type!=='application/pdf'){toast('Choose a PDF document.');return;}
   try{const handle=await item.getAsFileSystemHandle?.();await openBook(await adapter.import(file,null,handle));refresh();}catch(error){toast('Could not open PDF: '+error.message);}
@@ -435,6 +451,11 @@ for(const fit of ['page','width'])$('menu-fit-'+fit).onclick=()=>{reader?.reader
 function closeReaderMenu(restoreFocus=false){$('reading-options').open=false;if(restoreFocus)$('reading-options').querySelector('summary').focus();}
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('.reader-menu'))closeReaderMenu();if(state.view==='library'&&!state.collapsed&&matchMedia('(max-width:760px)').matches&&!event.target.closest('#library-sidebar,#toggle-library-sidebar,.library-popover'))setLibrarySidebar(true);});
 $('toggle-page-mode').onclick=()=>{const mode=reader.reader.mode==='single'?'continuous':'single';reader.reader.setMode(mode);$('toggle-page-mode').innerHTML=icon('book')+(mode==='single'?'Continuous view':'Single-page view');closeReaderMenu();};
+function updateWhitespaceControl(){
+  const control=$('toggle-page-whitespace');control.setAttribute('aria-pressed',state.hideWhitespace);
+  control.disabled=reader?.reader?.mode==='single';control.title=control.disabled?'Available in continuous view':'Hide blank page margins and the space between pages';
+}
+$('toggle-page-whitespace').onclick=()=>{reader?.reader.setHideWhitespace(!state.hideWhitespace);closeReaderMenu(true);};
 async function setFocus(enabled) {if(enabled&&!await ideas.leave())return;toolbar.toolSelected();$('reading-shell').classList.toggle('focus-mode',enabled);$('leave-focus').hidden=!enabled;}
 $('focus-reader').onclick=()=>{setFocus(true);closeReaderMenu();};$('leave-focus').onclick=()=>setFocus(false);
 for(const [id,panel] of [['reader-tags','tag'],['reader-shelves','shelf']])$(id).onclick=()=>{closeReaderMenu();controls.open({anchor:$('reading-options').querySelector('summary'),bookId:state.book.id,panel});};
@@ -451,7 +472,18 @@ async function savePdf(copy){
   });
 }
 $('export-pdf').onclick=()=>savePdf(true);
+$('print-pdf').onclick=$('menu-print-pdf').onclick=()=>runReaderAction(async()=>{
+  closeReaderMenu();
+  try {
+    await printPdf({pdf:reader.pdf,currentPage:reader.reader.page,marks:reader.notesReadOnlyReason?[]:reader.marks});
+  }catch(error){toast('Could not print PDF: '+error.message);}
+});
 document.addEventListener('keydown',async event=>{
+  if(state.view==='reader'&&(event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='p'){
+    event.preventDefault();
+    if(!event.repeat&&!event.isComposing&&!controls.isOpen&&!document.querySelector('dialog[open]'))$('print-pdf').click();
+    return;
+  }
   if(event.defaultPrevented||controls.isOpen||document.querySelector('dialog[open]'))return;
   if(event.isComposing)return;
   if(event.key==='Escape'&&$('reading-options').open){event.preventDefault();closeReaderMenu(true);return;}
@@ -487,13 +519,10 @@ if(adapter.initialBook)await openBook(adapter.initialBook);
 if(adapter.developmentReload){
   $('library-search').value=state.query;
   if(state.view==='library')$('library-content').scrollTop=state.libraryScroll;
-  adapter.canDevelopmentReload=()=>!state.busy&&!pickerPending&&!reader?.drawing&&!reader?.selecting&&!reader?.capturing&&!reader?.saving&&!ideas.dirty&&!bookmarks.dirty;
+  adapter.canDevelopmentReload=()=>!state.busy&&!pickerPending&&!reader?.drawing&&!reader?.selecting&&!reader?.saving&&!ideas.dirty&&!bookmarks.dirty;
   adapter.prepareDevelopmentReload=async()=>{
-    if(state.view==='reader'&&!reader.encrypted){
-      if(reader.sharedNotes)await reader.sharedNotes.flush();
-      else await adapter.saveDraft(state.book.id,reader.marks);
-    }
-    await adapter.draftQueue;await adapter.progress(state.book);
+    if(state.view==='reader'&&!reader.encrypted)await reader.sharedNotes.flush();
+    await adapter.progress(state.book);
     return {book:state.view==='reader'?state.book:null,library:{scope:state.scope,folder:state.folder,shelf:state.shelf,status:state.status,query:state.query,filters:state.filters,libraryScroll:state.view==='library'?$('library-content').scrollTop:state.libraryScroll}};
   };
 }

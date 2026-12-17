@@ -69,7 +69,10 @@ internal sealed class WebShellWindow:Window
         {
             if(_client?.Connected==true)return;
             if(_client is not null)await _client.DisposeAsync();
-            _client=await DaemonClient.Connect(_options.DataDirectory??_options.DefaultDataDirectory,Path.Combine(AppContext.BaseDirectory,"daemon","Leaf.Service.exe"),Environment.ProcessPath!,_options.ScanRoot);
+            var directory=_options.DataDirectory??_options.DefaultDataDirectory;
+            // Surface an unsupported library immediately, not as a daemon connection timeout.
+            await Task.Run(()=>LibraryStore.Preflight(directory));
+            _client=await DaemonClient.Connect(directory,Path.Combine(AppContext.BaseDirectory,"daemon","Leaf.Service.exe"),Environment.ProcessPath!,_options.ScanRoot);
             _client.Event+=message=>DispatcherQueue.TryEnqueue(()=>Post(message));
         }
         finally{_connectionGate.Release();}
@@ -114,9 +117,6 @@ internal sealed class WebShellWindow:Window
                 finally{_pickingFile=false;}
             case "settings.add-folder":
                 var folder=await Pick(true);return await _client!.Call(method,new {path=folder,excluded=p.GetProperty("excluded").GetBoolean()});
-            case "pdf.save-copy":
-                var picker=new FileSavePicker{SuggestedFileName=Path.GetFileNameWithoutExtension(Text("filename"))+" - annotated"};picker.FileTypeChoices.Add("PDF",new List<string>{".pdf"});WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));var target=await picker.PickSaveFileAsync();
-                return target is null?null:await _client!.Call(method,new {session=Text("session"),marks=p.GetProperty("marks"),target=target.Path});
             case "window.regions":
                 var scale=_root.XamlRoot?.RasterizationScale??1;var height=p.GetProperty("height").GetDouble();
                 var regions=p.GetProperty("rects").EnumerateArray().Select(rect=>new Windows.Graphics.RectInt32((int)(rect.GetProperty("x").GetDouble()*scale),(int)(rect.GetProperty("y").GetDouble()*scale),(int)Math.Ceiling(rect.GetProperty("width").GetDouble()*scale),(int)Math.Ceiling(rect.GetProperty("height").GetDouble()*scale))).ToArray();

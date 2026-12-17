@@ -6,7 +6,6 @@ using System.Text.Json;
 namespace Leaf.Core;
 
 public sealed record SharedClient(string ClientId,string Token,string WriterEpoch,long ExpiresAt);
-public sealed record ImportItem(string Namespace,string LegacyId,string? DocumentId,string? BookmarkId,string Status,string? Reason,string RawJson,int RawLength=0);
 
 public sealed partial class Catalog
 {
@@ -137,7 +136,7 @@ public sealed partial class Catalog
         }
     }
     readonly Dictionary<string,(string Client,string Document,long Cursor,long Expires)> _bookmarkSnapshots=new();
-    public object SharedBookmarkList(SharedClient client,string document,string? token=null,int after=-1,int limit=100)
+    public BookmarkSnapshot SharedBookmarkList(SharedClient client,string document,string? token=null,int after=-1,int limit=100)
     {
         lock(_gate)
         {

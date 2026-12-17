@@ -42,6 +42,32 @@ test('create, edit and delete across Notes can be undone and redone repeatedly',
   }
 });
 
+test('a failed Note does not block creating or deleting another Note, while document flush still protects unsent work',async()=>{
+  const {rows,controller:c}=setup();await c.load('doc','revision');
+  for(const id of ['failed','saved'])c.add({id,page:1,type:'note',point:[10,20],comment:id});
+  await c.flush();rows.set('failed',{...rows.get('failed'),version:2,comment:'Remote edit'});
+  await c.update('failed',{comment:'Keep my input'},1);const failedOperation=c.pending.get('failed');
+  c.add({id:'new',page:1,type:'note',point:[10,20],comment:'New independent note'});
+  assert.equal((await c.flushNote('new')).comment,'New independent note');
+  assert.equal((await c.remove('saved')).deleted,true);
+  await assert.rejects(c.remove('failed'),/Conflict/);
+  assert.equal(c.pending.get('failed'),failedOperation);assert.equal(c.reader.marks.find(n=>n.id==='failed').comment,'Keep my input');
+  await assert.rejects(c.flush(),/Conflict/);await assert.rejects(c.close(),/Conflict/);
+});
+
+test('delete waits for its pending save and document flush includes the resulting deletion',async()=>{
+  const {rows,controller:c}=setup();await c.load('doc','revision');
+  c.add({id:'a',page:1,type:'note',point:[10,20],comment:'Original'});await c.flush();
+  let finish;const gate=new Promise(resolve=>finish=resolve),update=c.store.update;
+  c.store.update=async(documentId,note,changes)=>{if(!changes.deleted)await gate;return update(documentId,note,changes);};
+  const saving=c.update('a',{comment:'Accepted before deletion'}),deleting=c.remove('a'),flushing=c.flush();
+  finish();await Promise.all([saving,deleting,flushing]);
+  assert.equal(rows.get('a').version,3);assert.equal(rows.get('a').deleted,true);assert.equal(c.dirty,false);
+  await c.undo();assert.equal(rows.get('a').comment,'Accepted before deletion');assert.equal(rows.get('a').deleted,false);
+  c.add({id:'new',page:1,type:'note',point:[10,20],comment:'Pending creation'});
+  await c.remove('new');assert.equal(rows.get('new').deleted,true);
+});
+
 test('new local edits after a remote edit do not grant undo permission over older history',async()=>{
   const {rows,controller:c}=setup();await c.load('doc','revision');
   c.add({id:'a',page:1,type:'note',point:[10,20],comment:'first'});await c.flush();

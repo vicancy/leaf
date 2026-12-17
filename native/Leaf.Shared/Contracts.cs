@@ -13,7 +13,7 @@ public static class Wire
         Converters={new JsonStringEnumConverter(allowIntegerValues:false)}
     };
 }
-public enum FeatureProfile { AppOnly, Bookmarks, Library, NotesExport, NotesWriteback }
+public enum FeatureProfile { NotesExport, NotesWriteback }
 public enum ClientKind { App, Extension }
 public enum ErrorCode { Conflict,NotFound,AlreadyExists,SourceChanged,ReadOnly,Disconnected,UpgradeRequired,ResyncRequired,ResourceLimit,Cancelled,InvalidRequest,Forbidden,LibraryMismatch }
 public sealed record ApiError(ErrorCode Code,string Message,JsonElement? Details=null);
@@ -23,7 +23,7 @@ public sealed class ProtocolException(ErrorCode code,string message,JsonElement?
     public JsonElement? Details { get; }=details;
 }
 // Kind is supplied by the host's verified connection, never a request parameter.
-public sealed record ClientAccess(string ClientId,ClientKind Kind,bool LegacyWriterLease);
+public sealed record ClientAccess(string ClientId,ClientKind Kind,bool DesktopLease);
 // DocumentId is the existing books.id. No transient IDs or path-based aliases.
 public sealed record RevisionRef(string DocumentId,string RevisionId,string Sha256,long ByteLength,int PageCount,string AnchorEpochRevisionId);
 public sealed record Bookmark(string DocumentId,string BookmarkId,string RevisionId,int PageIndex,string Title,string Note,long Version,bool Deleted=false,bool NeedsReview=false);

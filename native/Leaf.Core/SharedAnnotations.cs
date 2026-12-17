@@ -7,20 +7,8 @@ public sealed record LibraryAnnotation(string Id,string DocumentId,string Anchor
 
 public sealed partial class Catalog
 {
-    public bool NotesEnabled {get;private set;}
-    internal void CreateNotesSchema()
-    {
-        lock(_gate)
-        {
-            if(NotesEnabled)return;if(!Unified)throw new InvalidOperationException("Migrate library metadata before Notes.");
-            using var tx=_db.BeginTransaction();using var resource=new StreamReader(typeof(Catalog).Assembly.GetManifestResourceStream("Leaf.Core.NotesSchema.sql")!);Execute(resource.ReadToEnd());
-            Execute("CREATE TABLE note_revision_imports(revision_id TEXT PRIMARY KEY REFERENCES document_revisions(id),manifest_json TEXT NOT NULL);CREATE TABLE note_import_map(namespace TEXT NOT NULL,legacy_id TEXT NOT NULL,annotation_id TEXT NOT NULL REFERENCES annotations(id),PRIMARY KEY(namespace,legacy_id));PRAGMA user_version=8");
-            tx.Commit();NotesEnabled=true;CreateCopySchema();
-        }
-    }
     public void EnsureAnnotations(CapturedRevision source)
     {
-        if(!NotesEnabled)return;
         lock(_gate)if(Scalar("SELECT revision_id FROM note_revision_imports WHERE revision_id=$id",("$id",source.Revision.RevisionId)) is not null)return;
         using var pdf=new PdfDocument(source.Bytes);var manifest=pdf.PageManifest();var annotations=pdf.ReadCanonicalAnnotations();
         if(annotations.Count>10000)throw new ProtocolException(ErrorCode.ResourceLimit,"This PDF contains too many annotations.");
@@ -36,9 +24,12 @@ public sealed partial class Catalog
                 string id=NewId();bool ambiguous=item.Nm.Length>0&&annotations.Count(a=>a.Nm==item.Nm)>1;
                 bool valid=!ambiguous&&item.Kind!="unsupported";
                 try{BookmarkText(item.Comment,8000);BookmarkText(item.Excerpt,8000);}catch(ProtocolException){valid=false;}
-                // Unsupported source objects are left in the PDF; retain their full raw
-                // metadata separately instead of truncating content to fit editable fields.
-                if(!valid){RegisterMigrationSource("notes-pdf:"+source.Revision.RevisionId,"{}");Execute("INSERT OR IGNORE INTO migration_items VALUES($ns,$id,$doc,NULL,'unresolved',$reason,$raw)",("$ns","notes-pdf:"+source.Revision.RevisionId),("$id",id),("$doc",source.Revision.DocumentId),("$reason",ambiguous?"Duplicate PDF annotation name. Original objects remain read-only.":"Unsupported PDF annotation retained unchanged."),("$raw",JsonSerializer.Serialize(item,Wire.Json)));Execute("INSERT INTO annotations(id,document_id,anchor_revision_id,page_index,kind,comment,geometry_json,created_at,updated_at) VALUES($id,$doc,$rev,$page,'unsupported',$comment,NULL,$now,$now)",("$id",id),("$doc",source.Revision.DocumentId),("$rev",source.Revision.RevisionId),("$page",item.PageIndex),("$comment","Read-only PDF object. Original content is retained in the PDF and import report."),("$now",Now));continue;}
+                // Unsupported objects remain in the PDF and are never published as editable annotations.
+                if(!valid)
+                {
+                    Execute("INSERT INTO annotations(id,document_id,anchor_revision_id,page_index,kind,comment,geometry_json,created_at,updated_at) VALUES($id,$doc,$rev,$page,'unsupported',$comment,NULL,$now,$now)",("$id",id),("$doc",source.Revision.DocumentId),("$rev",source.Revision.RevisionId),("$page",item.PageIndex),("$comment","Read-only PDF object. Original content is retained in the PDF."),("$now",Now));
+                    continue;
+                }
                 InsertAnnotation(id,source.Revision.DocumentId,source.Revision.RevisionId,item.PageIndex,item.Kind,item.Comment,item.Excerpt,item.Color,item.Geometry!);
                 Execute("UPDATE annotations SET opacity=$opacity WHERE id=$id",("$opacity",item.Opacity),("$id",id));
                 BindAnnotation(source.Revision.DocumentId,source.Revision.RevisionId,id,1,item);
@@ -68,7 +59,6 @@ public sealed partial class Catalog
     }
     public object AnnotationList(string document,string? after=null,string? snapshot=null)
     {
-        if(!NotesEnabled)throw new ProtocolException(ErrorCode.UpgradeRequired,"Enable shared Notes first.");
         lock(_gate)
         {
             if(snapshot is not null&&snapshot!=Cursor.ToString())throw new ProtocolException(ErrorCode.ResyncRequired,"Notes changed while loading. Reload the snapshot.");
@@ -93,7 +83,6 @@ public sealed partial class Catalog
     }
     LibraryMutation ApplyAnnotationMutation(string method,JsonElement p)
     {
-        if(!NotesEnabled)throw new ProtocolException(ErrorCode.UpgradeRequired,"Enable shared Notes first.");
         string Text(string key)=>p.GetProperty(key).GetString()!;
         string document=Text("documentId"),id=Text("id");RequireDocument(document);
         if(Scalar("SELECT revision_id FROM note_revision_imports WHERE revision_id=(SELECT current_revision_id FROM documents WHERE id=$doc)",("$doc",document)) is null)

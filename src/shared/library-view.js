@@ -2,7 +2,7 @@ import { defaultSidebarWidth, sidebarWidth } from './sidebar-resize.js';
 const preferenceKey = 'leaf-preview-view-v1';
 
 export function readViewPreferences(storage, compact = false) {
-  const defaults = { layout:'list', sort:'recent', collapsed:compact, closedFolders:[], expandedFolders:[], libraryWidth:defaultSidebarWidth, readerWidth:300, notesWidth:320, toolbarLayout:'horizontal', toolbarVisible:true };
+  const defaults = { layout:'list', sort:'recent', collapsed:compact, closedFolders:[], expandedFolders:[], libraryWidth:defaultSidebarWidth, readerWidth:300, notesWidth:320, toolbarLayout:'horizontal', toolbarVisible:true, hideWhitespace:false };
   try {
     const saved = JSON.parse(storage.getItem(preferenceKey));
     if (!saved || typeof saved !== 'object') return defaults;
@@ -15,6 +15,7 @@ export function readViewPreferences(storage, compact = false) {
       notesWidth:sidebarWidth(saved.notesWidth, defaults.notesWidth),
       toolbarLayout:['horizontal','vertical','compact'].includes(saved.toolbarLayout)?saved.toolbarLayout:defaults.toolbarLayout,
       toolbarVisible:typeof saved.toolbarVisible==='boolean'?saved.toolbarVisible:defaults.toolbarVisible,
+      hideWhitespace:typeof saved.hideWhitespace==='boolean'?saved.hideWhitespace:defaults.hideWhitespace,
       closedFolders:Array.isArray(saved.closedFolders) ? [...new Set(saved.closedFolders.filter(folder => typeof folder === 'string'))] : [],
       expandedFolders:Array.isArray(saved.expandedFolders) ? [...new Set(saved.expandedFolders.filter(folder => typeof folder === 'string'))] : [],
     };
@@ -26,6 +27,7 @@ export function saveViewPreferences(storage, state) {
     layout:state.layout, sort:state.sort, collapsed:state.collapsed, closedFolders:state.closedFolders, expandedFolders:state.expandedFolders,
     libraryWidth:state.libraryWidth, readerWidth:state.readerWidth, notesWidth:state.notesWidth,
     toolbarLayout:state.toolbarLayout, toolbarVisible:state.toolbarVisible,
+    hideWhitespace:state.hideWhitespace,
   }));
 }
 

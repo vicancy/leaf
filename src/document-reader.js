@@ -1,9 +1,10 @@
 import { fitScale, clampPage, wheelPixels, wheelZoomScale, createPageTurnGesture } from './reading-layout.js';
 import { canvasResolution, paintPageClarity } from './page-clarity.js';
+import { pageWhitespace } from './page-whitespace.js';
 
 export class DocumentReader {
-  constructor({ container, pages, pdfjs, onCreate, onActive, onRender, onError, isLocked }) {
-    Object.assign(this, { container, pages, pdfjs, onCreate, onActive, onRender, onError, isLocked });
+  constructor({ container, pages, pdfjs, onCreate, onActive, onRender, onError, isLocked, hideWhitespace=false, onWhitespaceChange }) {
+    Object.assign(this, { container, pages, pdfjs, onCreate, onActive, onRender, onError, isLocked, hideWhitespace, onWhitespaceChange });
     this.views = [];
     this.page = 1;
     this.fit = 'width';
@@ -13,6 +14,11 @@ export class DocumentReader {
     this.gesture = createPageTurnGesture();
     container.addEventListener('scroll', () => this.schedule(), { passive: true });
     container.addEventListener('wheel', event => this.wheel(event), { passive: false });
+    pages.addEventListener('dblclick', event => {
+      if(event.target.closest('.page-gap')&&this.mode==='continuous'){
+        event.preventDefault();this.setHideWhitespace(!this.hideWhitespace);
+      }
+    });
     this.resizeObserver = new ResizeObserver(() => {
       clearTimeout(this.resizeTimer);
       this.resizeTimer = setTimeout(() => this.layout(), 100);
@@ -55,6 +61,10 @@ export class DocumentReader {
       this.views.push(view);
       this.onCreate(view);
       fragment.append(element);
+      if(number<pdf.numPages){
+        const gap=document.createElement('div');gap.className='page-gap';gap.setAttribute('role','separator');
+        view.gap=gap;fragment.append(gap);
+      }
     }
     this.pages.append(fragment);
     this.layout(false);
@@ -76,7 +86,56 @@ export class DocumentReader {
     view.element.style.height = `${view.natural.height * view.scale}px`;
     view.element.style.setProperty('--scale-factor', view.scale);
     view.element.style.setProperty('--total-scale-factor', view.scale);
+    this.sizeWhitespace(view);
     this.sizePreview(view);
+    this.refreshWhitespace(view,false);
+  }
+
+  sizeWhitespace(view) {
+    const crop=this.hideWhitespace&&this.mode==='continuous'?(view.visibleWhitespace||view.whitespace):null;
+    const height=view.natural.height*view.scale;
+    view.cropTop=(crop?.top||0)*height;view.cropBottom=(crop?.bottom||0)*height;
+    view.element.style.marginTop=-view.cropTop+'px';view.element.style.marginBottom=-view.cropBottom+'px';
+    view.element.style.clipPath=crop?`inset(${view.cropTop}px 0 ${view.cropBottom}px 0)`:'';
+    if(view.gap){
+      view.gap.style.width=view.element.style.width;view.gap.hidden=this.mode==='single';
+      view.gap.title=this.hideWhitespace?'Double-click to show page whitespace':'Double-click to hide page whitespace';
+      view.gap.setAttribute('aria-label',view.gap.title);
+    }
+  }
+
+  refreshWhitespace(view, preserve=true) {
+    if(!this.hideWhitespace||this.mode==='single'||!view.ready)return;
+    if(this.isLocked()){this.pendingWhitespace=true;return;}
+    view.whitespace ||= pageWhitespace(view.canvas,view.natural.height);
+    let {top,bottom}=view.whitespace;
+    // Include live annotations and note pins, which are separate from the PDF
+    // bitmap. Their coordinates stay in the full, untrimmed page.
+    if(view.marks.childElementCount){
+      const bounds=view.marks.getBBox(),padding=8+Math.max(0,...Array.from(view.marks.children,node=>Number(node.getAttribute('stroke-width'))||0))/2;
+      top=Math.min(top,Math.max(0,(bounds.y-padding)/view.viewport.height));
+      bottom=Math.min(bottom,Math.max(0,1-(bounds.y+bounds.height+padding)/view.viewport.height));
+    }
+    if(view.pins.childElementCount){
+      const page=view.element.getBoundingClientRect();
+      for(const pin of view.pins.children){
+        const bounds=pin.getBoundingClientRect();
+        top=Math.min(top,Math.max(0,(bounds.top-page.top-8)/page.height));
+        bottom=Math.min(bottom,Math.max(0,(page.bottom-bounds.bottom-8)/page.height));
+      }
+    }
+    if(view.visibleWhitespace?.top===top&&view.visibleWhitespace?.bottom===bottom)return;
+    const anchor=preserve?this.anchor():null;
+    view.visibleWhitespace={top,bottom};this.sizeWhitespace(view);this.restore(anchor);this.schedule();
+  }
+
+  setHideWhitespace(hidden) {
+    if(!this.pdf||this.isLocked())return false;
+    this.cancelZoom();
+    const anchor=this.anchor();this.hideWhitespace=!!hidden;
+    this.container.dataset.hideWhitespace=String(this.hideWhitespace);
+    for(const view of this.views){this.refreshWhitespace(view,false);this.sizeWhitespace(view);}
+    this.restore(anchor);this.schedule();this.onWhitespaceChange?.(this.hideWhitespace);return true;
   }
 
   sizePreview(view) {
@@ -101,7 +160,11 @@ export class DocumentReader {
   }
 
   restore(anchor) {
-    if (anchor) this.container.scrollTop = anchor.view.element.offsetTop + anchor.fraction * anchor.view.element.offsetHeight;
+    if (anchor) {
+      const {view,fraction}=anchor,height=view.element.offsetHeight;
+      const offset=this.hideWhitespace&&this.mode==='continuous'?Math.max(view.cropTop,Math.min(height-view.cropBottom,fraction*height)):fraction*height;
+      this.container.scrollTop=view.element.offsetTop+offset;
+    }
   }
 
   layout(preserve = true) {
@@ -115,6 +178,7 @@ export class DocumentReader {
       this.size(view, available);
     }
     this.container.dataset.mode = this.mode;
+    this.container.dataset.hideWhitespace = String(this.hideWhitespace);
     this.restore(anchor);
     this.onActive(this.views[this.page - 1]);
     this.schedule();
@@ -151,10 +215,10 @@ export class DocumentReader {
     if (this.mode === 'single') this.layout(false);
     const view = this.views[this.page - 1];
     this.onActive(view);
-    this.container.scrollTop = view.element.offsetTop;
+    this.container.scrollTop = view.element.offsetTop + view.cropTop;
     await this.render(view);
     if (this.views[this.page - 1] !== view) return;
-    if (edge === 'bottom') this.container.scrollTop = view.element.offsetTop + view.element.offsetHeight - this.available().height;
+    if (edge === 'bottom') this.container.scrollTop = view.element.offsetTop + view.element.offsetHeight - view.cropBottom - this.available().height;
     this.schedule();
   }
 
@@ -162,8 +226,8 @@ export class DocumentReader {
     let low = 0, high = this.views.length - 1;
     while (low < high) {
       const mid = (low + high) >> 1;
-      const element = this.views[mid].element;
-      if (element.offsetTop + element.offsetHeight <= offset) low = mid + 1;
+      const view = this.views[mid],element=view.element;
+      if (element.offsetTop + element.offsetHeight - view.cropBottom <= offset) low = mid + 1;
       else high = mid;
     }
     return low;
@@ -210,6 +274,9 @@ export class DocumentReader {
   updateWindow() {
     if (!this.views.length || !this.container.clientHeight || !this.container.clientWidth) return;
     if (this.zoomTimer || this.pendingZoom) return;
+    if(this.pendingWhitespace&&!this.isLocked()){
+      this.pendingWhitespace=false;for(const view of this.views)this.refreshWhitespace(view);
+    }
     if(!this.isLocked() && this.views.some(view=>view.ready&&view.pixelRatio!==window.devicePixelRatio)){this.layout();return;}
     const top = this.container.scrollTop - this.paddingTop;
     const height = this.container.clientHeight;
@@ -218,7 +285,12 @@ export class DocumentReader {
       start = this.findAt(top - height);
       end = this.findAt(top + height * 2);
       if (!this.isLocked()) {
-        const current = this.findAt(top + Math.min(100, height * .2));
+        // A trimmed final page can fit below the reading line. Reaching the
+        // bottom still means reaching that page; if all pages fit, keep the
+        // page explicitly chosen with navigation instead of resetting it.
+        const allFit=this.container.scrollHeight<=height+1;
+        const atEnd=this.container.scrollTop+height>=this.container.scrollHeight-2;
+        const current = allFit?this.page-1:atEnd?this.views.length-1:this.findAt(top + Math.min(100, height * .2));
         if (this.page !== current + 1) {
           this.page = current + 1;
           this.onActive(this.views[current]);
@@ -252,7 +324,7 @@ export class DocumentReader {
     // Finish visible pages first, then prefetch one neighbor at a time.
     if (!this.views.some(view => view.promise)) {
       const visible = new Map(needed.map(view => [view, this.mode === 'single' ? Number(view.number === this.page) :
-        Math.max(0,Math.min(view.element.offsetTop+view.element.offsetHeight,top+height)-Math.max(view.element.offsetTop,top))]));
+        Math.max(0,Math.min(view.element.offsetTop+view.element.offsetHeight-view.cropBottom,top+height)-Math.max(view.element.offsetTop+view.cropTop,top))]));
       needed.sort((a,b) => visible.get(b) - visible.get(a) || Math.abs(a.number-this.page) - Math.abs(b.number-this.page));
       if (needed.length) this.render(needed[0]);
     }
@@ -304,7 +376,7 @@ export class DocumentReader {
         displayCanvas.height = resolution.height;
         displayCanvas.style.width = `${viewport.width}px`;
         displayCanvas.style.height = `${viewport.height}px`;
-        // Retain the unmodified PDF render for Original, tuning and screenshots.
+        // Retain the unmodified PDF render for Original and tuning.
         // The visible canvas is enhanced once, never filtered while scrolling.
         view.element.style.setProperty('--user-unit', page.userUnit);
         view.renderTask = page.render({ canvasContext: canvas.getContext('2d'), viewport, transform: resolution.transform });

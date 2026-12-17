@@ -17,7 +17,7 @@ public static class NativeHostRegistration
     {
         using var key=Registry.CurrentUser.OpenSubKey(BindingKey(executable));
         var binding=JsonSerializer.Deserialize<NativeBinding>(key?.GetValue("Binding") as string??throw new InvalidOperationException("This Native host is not registered."))!;
-        var manifest=LegacyStore.Preflight(binding.Directory)??throw new InvalidDataException("The registered library has no manifest.");
+        var manifest=LibraryStore.Preflight(binding.Directory)??throw new InvalidDataException("The registered library has no manifest.");
         if(binding.LibraryId!=manifest.LibraryId||binding.Profile!=manifest.Profile||binding.Version!=DaemonWire.Version)throw new InvalidDataException("The Native host binding requires recovery or an update.");
         return binding;
     }
@@ -26,7 +26,7 @@ public static class NativeHostRegistration
         var ids=new[]{developmentId,storeId}.Where(id=>id is not null).Cast<string>().Distinct().ToArray();
         if(ids.Length==0)throw new ArgumentException("Provide an explicit development or store extension ID.");
         var origins=ids.Select(id=>"chrome-extension://"+id+"/").ToArray();foreach(var origin in origins)NativeRelay.RequireOrigin(origin,origins);
-        var manifest=LegacyStore.Preflight(directory)??throw new InvalidOperationException("Open this library with the compatible App before registering it.");
+        var manifest=LibraryStore.Preflight(directory)??throw new InvalidOperationException("Open this library with the compatible App before registering it.");
         hostName??="com.leaf.reader";
         if(!System.Text.RegularExpressions.Regex.IsMatch(hostName,@"^com\.leaf\.[a-z0-9_]+(\.[a-z0-9_]+)*$"))throw new ArgumentException("Invalid Leaf Native host name.");
         var binding=new NativeBinding(hostName,Path.GetFullPath(directory),manifest.LibraryId,Path.GetFullPath(app),scanRoot,origins,manifest.Profile,DaemonWire.Version);
@@ -53,6 +53,6 @@ public static class NativeHostRegistration
         var binding=Read(Environment.ProcessPath!);NativeRelay.RequireOrigin(origin,binding.Origins);
         // Ensure the configured owner is available without acquiring an App lease.
         await using(var connection=await DaemonClient.Connect(binding.Directory,Environment.ProcessPath!,binding.AppExecutable,binding.ScanRoot)){}
-        await NativeRelay.RunAsync(Console.OpenStandardInput(),Console.OpenStandardOutput(),DaemonWire.PipeName(binding.Directory),origin,binding.Origins,boundHello:new(binding.Directory,binding.LibraryId,Wire.ProtocolMajor,LegacyStore.Preflight(binding.Directory)!.Schema,DaemonWire.Version,binding.Profile,binding.ScanRoot));
+        await NativeRelay.RunAsync(Console.OpenStandardInput(),Console.OpenStandardOutput(),DaemonWire.PipeName(binding.Directory),origin,binding.Origins,boundHello:new(binding.Directory,binding.LibraryId,Wire.ProtocolMajor,LibraryStore.Preflight(binding.Directory)!.Schema,DaemonWire.Version,binding.Profile,binding.ScanRoot));
     }
 }

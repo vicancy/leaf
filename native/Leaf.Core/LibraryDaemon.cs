@@ -7,11 +7,10 @@ namespace Leaf.Core;
 
 public sealed class LibraryDaemon : IAsyncDisposable
 {
-    readonly LegacyLibraryHost _host;
+    readonly LibraryHost _host;
     readonly PdfWritebackScheduler _writeback;
-    readonly LegacyOperations _operations;
-    readonly SharedContent? _sharedContent;
-    readonly BookmarkUpload _bookmarkUploads=new();
+    readonly DesktopOperations _operations;
+    readonly SharedContent _sharedContent;
     readonly string _directory,_pipeName,_appExecutable;
     readonly string? _scanRoot;
     readonly TimeSpan _idle;
@@ -27,17 +26,16 @@ public sealed class LibraryDaemon : IAsyncDisposable
         _scanRoot=options.ScanRoot;
         if(DaemonWire.SamePath(_appExecutable,Environment.ProcessPath!))throw new ArgumentException("The relay executable cannot be registered as an App writer.");
         _host=new(options,RecycleBin.Move);_operations=new(_host,Environment.ProcessPath!);
-        if(_host.Manifest.Schema>=6)_sharedContent=new(_host.Catalog);
+        _sharedContent=new(_host.Catalog);
         _operations.Event+=value=>{foreach(var connection in _connections.Values)connection.Event(value);};
         _paused=File.Exists(Path.Combine(_directory,"writes.paused"));
-        _writeback=new(_host.Catalog,()=>_paused||File.Exists(Path.Combine(_directory,"writes.paused")),document=>{_sharedContent?.Collect();foreach(var connection in _connections.Values)connection.Event(new{@event="shared-notes-changed",documentId=document});});
-        if(!_paused&&!_host.Catalog.WritebackEnabled){_host.Index.Watch();_= _host.Index.ScanAsync();}
+        _writeback=new(_host.Catalog,()=>_paused||File.Exists(Path.Combine(_directory,"writes.paused")),document=>{_sharedContent.Collect();foreach(var connection in _connections.Values)connection.Event(new{@event="shared-notes-changed",documentId=document});});
     }
     public async Task Run(CancellationToken cancellation=default)
     {
         using var registration=cancellation.Register(()=>_stopping.Cancel());
         await Task.Run(_writeback.Recover);
-        if(!_paused&&_host.Catalog.WritebackEnabled){_host.Index.Watch();_= _host.Index.ScanAsync();}
+        if(!_paused){_host.Index.Watch();_= _host.Index.ScanAsync();}
         var idle=CheckIdle();var writeback=_writeback.Run(_stopping.Token);
         try
         {
@@ -77,14 +75,14 @@ public sealed class LibraryDaemon : IAsyncDisposable
         }
         catch(OperationCanceledException){}
     }
-    public async ValueTask DisposeAsync(){_stopping.Cancel();_sharedContent?.Dispose();await _host.DisposeAsync();}
+    public async ValueTask DisposeAsync(){_stopping.Cancel();_sharedContent.Dispose();await _host.DisposeAsync();}
     static ApiError Error(Exception e)=>new(e is ProtocolException protocol?protocol.Code:e is OperationCanceledException?ErrorCode.Cancelled:e is FileNotFoundException?ErrorCode.NotFound:ErrorCode.InvalidRequest,e.Message,(e as ProtocolException)?.Details);
     sealed class Connection
     {
         readonly LibraryDaemon _owner;readonly NamedPipeServerStream _pipe;readonly CancellationTokenSource _closed=new();
         readonly SemaphoreSlim _send=new(1,1);
         readonly ConcurrentDictionary<string,(CancellationTokenSource Cancel,Task Work)> _requests=new();
-        bool _app,_ready,_legacyWriter;int _pid;int _events;SharedClient? _sharedClient;string _helloId="hello";
+        bool _app,_ready,_desktopLease;int _pid;int _events;SharedClient? _sharedClient;string _helloId="hello";
         public string Id {get;}=Guid.NewGuid().ToString("N");
         public Task Work {get;set;}=Task.CompletedTask;
         public Connection(LibraryDaemon owner,NamedPipeServerStream pipe){_owner=owner;_pipe=pipe;}
@@ -121,10 +119,9 @@ public sealed class LibraryDaemon : IAsyncDisposable
             DaemonWire.ValidateHello(hello,_owner._directory,_owner._scanRoot,_owner._host.Manifest.LibraryId,_owner._host.Manifest.Schema,_owner._host.Manifest.Profile);
             lock(_owner._gate)
             {
-                if(_app&&_owner._writer is not null&&_owner._sharedContent is null)throw new ProtocolException(ErrorCode.Conflict,"This library already has an App writer. Close it normally before connecting another window.");
-                if(_app&&_owner._writer is null){_owner._writer=this;_legacyWriter=true;}
+                if(_app&&_owner._writer is null){_owner._writer=this;_desktopLease=true;}
             }
-            await Send(new{id=_helloId,ok=true,value=new AppWelcome(_owner._host.Manifest.LibraryId,Wire.ProtocolMajor,_owner._host.Manifest.Schema,DaemonWire.Version,_owner._host.Manifest.Profile,Environment.ProcessId,Id,_legacyWriter)});
+            await Send(new{id=_helloId,ok=true,value=new AppWelcome(_owner._host.Manifest.LibraryId,Wire.ProtocolMajor,_owner._host.Manifest.Schema,DaemonWire.Version,_owner._host.Manifest.Profile,Environment.ProcessId,Id,_desktopLease)});
             _ready=true;
         }
         public async Task Run()
@@ -169,8 +166,8 @@ public sealed class LibraryDaemon : IAsyncDisposable
             finally
             {
                 Close();await Task.WhenAll(_requests.Values.Select(p=>p.Work));
-                if(_sharedClient is not null)_owner._sharedContent?.Disconnect(_sharedClient.ClientId+":"+Id);
-                _owner._bookmarkUploads.Disconnect(Id);_owner._host.Catalog.ReleaseReading(Id);
+                if(_sharedClient is not null)_owner._sharedContent.Disconnect(_sharedClient.ClientId+":"+Id);
+                _owner._host.Catalog.ReleaseReading(Id);
                 lock(_owner._gate){if(_owner._writer==this)_owner._writer=null;_owner._lastActivity=DateTime.UtcNow;}
                 _owner._connections.TryRemove(Id,out _);
             }
@@ -200,10 +197,7 @@ public sealed class LibraryDaemon : IAsyncDisposable
                     cancel.Token.ThrowIfCancellationRequested();
                     bool writesPaused=_owner._paused||File.Exists(Path.Combine(_owner._directory,"writes.paused"));
                     MethodAccess.Require(Profile,Access,method,writesPaused);
-                    // After acceptance, a disconnect cannot abandon a native save or
-                    // release its document. The next writer waits for this task.
-                    if(method is "pdf.save" or "pdf.save-copy")try{await Send(new{@event="request-accepted",requestId=id,method});}catch(Exception e)when(e is IOException or OperationCanceledException or ObjectDisposedException){}
-                    value=MethodAccess.IsShared(Profile,method)?await Shared(method,payload,cancel.Token):await _owner._operations.Handle(method,payload,writesPaused);
+                    value=MethodAccess.IsShared(method)?await Shared(method,payload,cancel.Token):await _owner._operations.Handle(method,payload,writesPaused);
                 }
                 finally{if(ownsDocument)_owner._domain.Release();}
                 cancel.Token.ThrowIfCancellationRequested();
@@ -234,7 +228,7 @@ public sealed class LibraryDaemon : IAsyncDisposable
             finally{_requests.TryRemove(id,out _);cancel.Dispose();finished.TrySetResult();}
         }
         FeatureProfile Profile=>Enum.Parse<FeatureProfile>(_owner._host.Manifest.Profile);
-        ClientAccess Access=>new(Id,_app?ClientKind.App:ClientKind.Extension,_legacyWriter);
+        ClientAccess Access=>new(Id,_app?ClientKind.App:ClientKind.Extension,_desktopLease);
 
         async Task<object?> Shared(string method,JsonElement p,CancellationToken cancellation)
         {
@@ -242,12 +236,11 @@ public sealed class LibraryDaemon : IAsyncDisposable
             if(method=="client.open")
             {
                 var registered=catalog.OpenSharedClient(_app?"App":"Extension",p.TryGetProperty("token",out var token)?token.GetString():null);
-                if(_sharedClient is not null&&_sharedClient.ClientId!=registered.ClientId)_owner._sharedContent!.Disconnect(_sharedClient.ClientId+":"+Id);
+                if(_sharedClient is not null&&_sharedClient.ClientId!=registered.ClientId)_owner._sharedContent.Disconnect(_sharedClient.ClientId+":"+Id);
                 return _sharedClient=registered;
             }
             var client=_sharedClient??throw new ProtocolException(ErrorCode.Forbidden,"Register this library client before calling shared methods.");
             var reader=client with{ClientId=client.ClientId+":"+Id};
-            if(!catalog.Unified&&(method.StartsWith("reading.",StringComparison.Ordinal)||method=="document.metadata"))throw new ProtocolException(ErrorCode.UpgradeRequired,"Enable the shared library profile before using metadata and reading leases.");
             if(method is "bookmark.create" or "bookmark.update" or "bookmark.delete" or "bookmark.reanchor")
             {
                 var result=await Task.Run(()=>catalog.SharedBookmarkCommand(client,method,p),cancellation);
@@ -255,14 +248,14 @@ public sealed class LibraryDaemon : IAsyncDisposable
             }
             if(method is "annotation.create" or "annotation.update" or "annotation.delete" or "annotation.reanchor")
             {var result=catalog.LibraryCommand(client,method,p);foreach(var connection in _owner._connections.Values)connection.Event(new{@event="shared-notes-changed",documentId=Text("documentId")});return result;}
-            if(method is "library.edit" or "library.discovery" or "document.patchMetadata" or "tag.create" or "tag.rename" or "tag.delete" or "shelf.create" or "shelf.rename" or "shelf.delete" or "membership.add" or "membership.remove" or "membership.move" or "library.resolveImport")
+            if(method is "library.edit" or "library.discovery" or "document.patchMetadata" or "tag.create" or "tag.rename" or "tag.delete" or "shelf.create" or "shelf.rename" or "shelf.delete" or "membership.add" or "membership.remove" or "membership.move")
             {var result=catalog.LibraryCommand(client,method,p);foreach(var connection in _owner._connections.Values)connection.Event(new{@event="shared-library-changed"});return result;}
             switch(method)
             {
                 case "pdf.writeback-status":return catalog.WritebackStatus(Text("documentId"));
                 case "pdf.retry":return catalog.RetryWriteback(Text("documentId"));
                 case "annotation.read":return catalog.AnnotationRead(Text("documentId"),Text("id"),p.GetProperty("version").GetInt64(),p.GetProperty("offset").GetInt32());
-                case "pdf.export-copy":return await _owner._sharedContent!.Export(reader,Text("documentId"),cancellation);
+                case "pdf.export-copy":return await _owner._sharedContent.Export(reader,Text("documentId"),cancellation);
                 case "annotation.list":return catalog.AnnotationList(Text("documentId"),p.TryGetProperty("after",out var noteAfter)?noteAfter.GetString():null,p.TryGetProperty("snapshotToken",out var noteSnapshot)?noteSnapshot.GetString():null);
                 case "document.metadata":return catalog.MetadataValue(Text("documentId"));
                 case "library.book":return catalog.WebGet(Text("documentId"));
@@ -270,23 +263,13 @@ public sealed class LibraryDaemon : IAsyncDisposable
                 case "reading.update":return catalog.UpdateReading(Id,p);
                 case "reading.release":catalog.ReleaseReading(Id,Text("documentId"),Text("leaseId"));return true;
                 case "library.list":return await Task.Run(()=>catalog.WebSearch(p.Deserialize<WebQuery>(Wire.Json)!),cancellation);
-                case "document.open":return await _owner._sharedContent!.Open(reader,Text("documentId"),p.TryGetProperty("password",out var password)?password.GetString():null,cancellation,_owner._paused||File.Exists(Path.Combine(_owner._directory,"writes.paused")));
-                case "document.read":return await Task.Run(()=>_owner._sharedContent!.Read(reader,Text("sessionId"),Text("revisionId"),p.GetProperty("offset").GetInt64(),p.GetProperty("length").GetInt32()),cancellation);
-                case "stream.ack":_owner._sharedContent!.Acknowledge(reader,Text("sessionId"),Text("revisionId"),p.GetProperty("nextOffset").GetInt64());return true;
-                case "stream.cancel":case "session.close":_owner._sharedContent!.Close(reader,Text("sessionId"));return true;
+                case "document.open":return await _owner._sharedContent.Open(reader,Text("documentId"),p.TryGetProperty("password",out var password)?password.GetString():null,cancellation,_owner._paused||File.Exists(Path.Combine(_owner._directory,"writes.paused")));
+                case "document.read":return await Task.Run(()=>_owner._sharedContent.Read(reader,Text("sessionId"),Text("revisionId"),p.GetProperty("offset").GetInt64(),p.GetProperty("length").GetInt32()),cancellation);
+                case "stream.ack":_owner._sharedContent.Acknowledge(reader,Text("sessionId"),Text("revisionId"),p.GetProperty("nextOffset").GetInt64());return true;
+                case "stream.cancel":case "session.close":_owner._sharedContent.Close(reader,Text("sessionId"));return true;
                 case "bookmark.list":return await Task.Run(()=>catalog.SharedBookmarkList(client,Text("documentId"),p.TryGetProperty("snapshotToken",out var snapshot)?snapshot.GetString():null,p.TryGetProperty("afterPage",out var after)?after.GetInt32():-1),cancellation);
                 case "events.read":return catalog.SharedEvents(Text("cursor"));
                 case "operation.receipt":return catalog.SharedReceipt(client,Text("writerEpoch"),Text("operationId"));
-                case "migration.review":return catalog.ImportReview(p.TryGetProperty("documentId",out var document)?document.GetString():null,p.TryGetProperty("offset",out var offset)?offset.GetInt32():0);
-                case "document.associate":return await Task.Run(()=>catalog.AssociateDocument(Text("namespace"),Text("legacyId"),Text("documentId"),Text("sha256"),p.GetProperty("byteLength").GetInt64()),cancellation);
-                case "migration.raw":return catalog.ImportRaw(Text("namespace"),Text("legacyId"),p.GetProperty("offset").GetInt32());
-                case "migration.resolve":return catalog.ResolveImport(Text("namespace"),Text("legacyId"),Text("action"),Text("bookmarkId"),p.GetProperty("expectedVersion").GetInt64());
-                case "migration.upload.begin":return _owner._bookmarkUploads.Begin(Id,Text("namespace"),Text("legacyId"),p.GetProperty("byteLength").GetInt32(),Text("sha256"));
-                case "migration.upload.chunk":return _owner._bookmarkUploads.Append(Id,Text("uploadId"),p.GetProperty("offset").GetInt32(),Text("data"));
-                case "migration.upload.cancel":_owner._bookmarkUploads.Disconnect(Id);return true;
-                case "migration.upload.finish":
-                    var input=_owner._bookmarkUploads.Finish(Id,Text("uploadId"));if(p.TryGetProperty("entity",out var notesEntity)&&notesEntity.GetString()=="notes")return catalog.ImportBrowserNotes(input.Source,input.LegacyId,input.Raw,p.TryGetProperty("dryRun",out var notesPreview)&&notesPreview.GetBoolean());return await Task.Run(()=>p.TryGetProperty("entity",out var entity)&&entity.GetString()=="library"?catalog.StageLibraryImport(input.Source,input.LegacyId,input.Raw,p.TryGetProperty("dryRun",out var previewLibrary)&&previewLibrary.GetBoolean()):catalog.ImportBrowserBookmarks(input.Source,input.LegacyId,input.Raw,p.TryGetProperty("dryRun",out var preview)&&preview.GetBoolean()),cancellation);
-                case "migration.import":return await Task.Run(()=>catalog.ImportBrowserBookmarks(Text("namespace"),Text("legacyId"),Text("rawJson"),p.TryGetProperty("dryRun",out var dry)&&dry.GetBoolean()),cancellation);
                 default:throw new ProtocolException(ErrorCode.InvalidRequest,"Unknown shared operation.");
             }
         }

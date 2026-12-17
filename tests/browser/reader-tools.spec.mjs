@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import * as lib from 'pdf-lib';
-import { createCanvas } from '@napi-rs/canvas';
 import { exportAnnotatedPdf, readPdfIdeas } from '../../src/pdf-annotations.js';
 
 const root=resolve(import.meta.dirname,'../../src'),dist=resolve(root,'../dist');
@@ -11,10 +10,8 @@ test.beforeAll(async()=>{
   const pdf=await lib.PDFDocument.create(),font=await pdf.embedFont(lib.StandardFonts.Helvetica);
   for(let i=0;i<2;i++){const p=pdf.addPage([400,500]);p.drawRectangle({x:0,y:0,width:400,height:500,color:lib.rgb(.88,.88,.88)});p.drawText('Read, capture, and keep a thought',{x:30,y:450,size:16,font});}
   source=await pdf.save();
-  const canvas=createCanvas(80,40),ctx=canvas.getContext('2d');ctx.fillStyle='#315bdc';ctx.fillRect(0,0,80,40);
   annotated=await exportAnnotatedPdf(source,[
     {id:'note',type:'note',page:1,point:[40,300],color:'#e3b552',comment:'已保存的中文笔记',tags:['复习']},
-    {id:'shot',type:'screenshot',page:2,rect:[40,200,120,240],color:'#315bdc',screenshot:canvas.toDataURL(),comment:'截图里的想法',tags:['图表']},
     {id:'quote',type:'highlight',page:1,color:'#e3b552',quads:[[[30,460],[240,460],[30,445],[240,445]]],text:'原文摘录',comment:'我对原文的想法',tags:['阅读']},
   ],lib);
 });
@@ -46,6 +43,101 @@ async function capture(page){
   await page.mouse.move(box.x+100,box.y+180);await page.mouse.down();await page.mouse.move(box.x+230,box.y+260,{steps:6});await page.mouse.up();
   await expect(page.locator('#note-composer')).toBeVisible();
 }
+
+async function openWhitespacePages(page){
+  const pdf=await lib.PDFDocument.create(),font=await pdf.embedFont(lib.StandardFonts.Helvetica);
+  for(let i=0;i<3;i++){
+    const sheet=pdf.addPage([400,500]);sheet.drawRectangle({x:40,y:110,width:320,height:280,color:lib.rgb(.8,.85,.95)});
+    sheet.drawText('Keep this content',{x:50,y:350,size:16,font});
+  }
+  await open(page,await pdf.save(),'Margins.pdf');
+}
+
+test('double-clicking page gaps trims blank margins, preserves position and restores full pages',async({page})=>{
+  await openWhitespacePages(page);
+  await page.locator('#zoom-select').selectOption('1');
+  await expect.poll(()=>page.evaluate(()=>testReader.reader.views[0].ready&&testReader.reader.views[1].ready)).toBe(true);
+  const gap=page.locator('.page-gap').first();
+  await gap.dblclick();
+  await expect(page.locator('#document-scroll')).toHaveAttribute('data-hide-whitespace','true');
+  const measure=()=>page.evaluate(()=>{
+    const r=testReader.reader,a=r.views[0],b=r.views[1];
+    return {top:a.cropTop,bottom:a.cropBottom,gap:b.element.offsetTop+b.cropTop-(a.element.offsetTop+a.element.offsetHeight-a.cropBottom),height:a.element.offsetHeight};
+  });
+  const compact=await measure();expect(compact.top).toBeGreaterThan(95);expect(compact.bottom).toBeGreaterThan(95);expect(compact.gap).toBeCloseTo(6,0);expect(compact.height).toBe(500);
+  // Restoring while partway through a page must keep the same PDF point on screen.
+  const anchor=await page.evaluate(()=>{
+    const r=testReader.reader,v=r.views[0];r.container.scrollTop=v.element.offsetTop+240;r.page=1;
+    const before=v.element.getBoundingClientRect().top+260;r.setHideWhitespace(false);
+    return {before,after:v.element.getBoundingClientRect().top+260};
+  });
+  expect(anchor.after).toBeCloseTo(anchor.before,0);
+  await gap.dblclick();await gap.dblclick();
+  const full=await measure();expect(full.top).toBe(0);expect(full.bottom).toBe(0);expect(full.gap).toBe(22);
+  // Double-clicks inside PDF content do not switch the reading layout.
+  await page.locator('.pdf-page').first().dblclick({position:{x:200,y:200}});
+  await expect(page.locator('#document-scroll')).toHaveAttribute('data-hide-whitespace','false');
+});
+
+test('compact pages keep margin notes and pen coordinates intact through zoom and single-page mode',async({page})=>{
+  await openWhitespacePages(page);await page.locator('#zoom-select').selectOption('1');
+  await page.locator('.page-gap').first().dblclick();
+  await expect(page.locator('.pdf-page').first()).toHaveAttribute('data-ready','true');
+  await page.evaluate(()=>{
+    testReader.add({type:'note',page:1,point:[40,30],color:'#e3b552',comment:'Keep the margin note'});
+    testReader.add({type:'ink',page:1,points:[[30,480],[90,480]],width:4,color:'#597694'});
+  });
+  const bounds=await page.evaluate(()=>{
+    const v=testReader.reader.views[0],pin=v.pins.firstElementChild.getBoundingClientRect(),paper=v.element.getBoundingClientRect();
+    return {top:v.cropTop,bottom:v.cropBottom,pinBottom:pin.bottom-paper.top,height:paper.height,
+      point:testReader.point({clientX:paper.left+120,clientY:paper.top+240},v)};
+  });
+  expect(bounds.top).toBeLessThan(20);expect(bounds.pinBottom).toBeLessThanOrEqual(bounds.height-bounds.bottom);expect(bounds.point).toEqual([120,240]);
+  await page.locator('#zoom-select').selectOption('1.5');
+  await expect.poll(()=>page.evaluate(()=>testReader.reader.views[0].ready)).toBe(true);
+  expect(await page.evaluate(()=>testReader.reader.views[0].cropTop)).toBeLessThan(30);
+  await page.locator('#reading-options summary').click();await page.locator('#toggle-page-mode').click();
+  await expect(page.locator('.page-gap').first()).toBeHidden();expect(await page.evaluate(()=>testReader.reader.views[0].cropTop)).toBe(0);
+  await page.locator('#reading-options summary').click();await expect(page.locator('#toggle-page-whitespace')).toBeDisabled();await page.locator('#toggle-page-mode').click();
+  await expect(page.locator('.page-gap').first()).toBeVisible();
+  expect(await page.evaluate(()=>testReader.reader.hideWhitespace)).toBe(true);
+  expect(await page.evaluate(()=>testReader.reader.views[0].cropTop)).toBeGreaterThan(0);
+});
+
+test('reading progress and whitespace preference survive reopening and fit narrow navigation',async({page})=>{
+  await openWhitespacePages(page);
+  const progress=page.getByRole('progressbar',{name:'Reading progress'});
+  await expect(progress).toHaveAttribute('aria-valuenow','33');
+  await page.locator('#reading-options summary').click();await page.locator('#toggle-page-whitespace').click();
+  await page.locator('#page-number').fill('2');await page.locator('#page-number').press('Enter');
+  await expect(progress).toHaveAttribute('aria-valuenow','67');await expect(progress).toHaveAttribute('aria-valuetext','Page 2 of 3 · 67%');
+  await page.locator('#back-library').click();await page.reload();await page.locator('[data-open]').filter({hasText:'Margins'}).click();
+  await expect(progress).toHaveAttribute('aria-valuenow','67');await expect(page.locator('#document-scroll')).toHaveAttribute('data-hide-whitespace','true');
+  await page.locator('#page-number').fill('3');await page.locator('#page-number').press('Enter');await expect(progress).toHaveAttribute('aria-valuenow','100');
+  await page.locator('#page-number').fill('1');await page.locator('#page-number').press('Enter');await expect(progress).toHaveAttribute('aria-valuenow','33');
+  for(const width of [1280,900,430]){
+    await page.setViewportSize({width,height:900});await expect(progress).toBeInViewport();await expect(page.locator('#export-pdf')).toBeInViewport();
+    const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,controls:[...document.querySelector('.reader-navigation').children].map(el=>({name:el.id||el.className,x:el.getBoundingClientRect().x,width:el.getBoundingClientRect().width}))}));
+    expect(layout.scroll,JSON.stringify(layout)).toBeLessThanOrEqual(width);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  expect(await page.locator('#reading-progress-fill').evaluate(el=>getComputedStyle(el).transitionDuration)).toBe('0s');
+});
+
+test('compact fitted pages reach full progress at the end and keep navigation when every page fits',async({page})=>{
+  await openWhitespacePages(page);await page.locator('#zoom-select').selectOption('page');
+  await page.locator('#reading-options summary').click();await page.locator('#toggle-page-whitespace').click();
+  await expect.poll(()=>page.evaluate(()=>testReader.reader.views.every(v=>v.ready))).toBe(true);
+  await page.locator('#document-scroll').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await expect(page.getByRole('progressbar',{name:'Reading progress'})).toHaveAttribute('aria-valuenow','100');
+  await page.evaluate(()=>testReader.reader.setFit('custom',.25));
+  await page.waitForFunction(()=>{
+    const r=testReader.reader;
+    return !r.zoomTimer&&r.container.scrollHeight<=r.container.clientHeight+1&&r.views.every(view=>view.ready);
+  });
+  await page.locator('#page-number').fill('2');await page.locator('#page-number').press('Enter');
+  await expect.poll(()=>page.evaluate(()=>{const r=testReader.reader;r.updateWindow();return r.page;})).toBe(2);
+});
 
 test('PDF search keeps its query, results and selected page across sidebar changes',async({page})=>{
   await open(page);await page.keyboard.press('Control+f');
@@ -101,6 +193,69 @@ test('export locks before note saving and releases the action after success or f
   await page.locator('#export-pdf').click();await expect.poll(()=>downloads.length).toBe(2);
 });
 
+test('print outputs full mixed-size PDF pages and draft marks without the reading interface',async({page},testInfo)=>{
+  const pdf=await lib.PDFDocument.create();
+  const sizes=[[400,500],[500,400],[595.28,841.89]];
+  for(const [i,[width,height]] of sizes.entries()){
+    const sheet=pdf.addPage(i===1?[height,width]:[width,height]);
+    if(i===1)sheet.setRotation(lib.degrees(90));
+    sheet.drawText('Page '+(i+1),{x:36,y:60,size:20});
+  }
+  await open(page,await pdf.save());
+  await page.locator('#reading-options summary').click();await page.locator('#toggle-page-mode').click();
+  await page.evaluate(()=>{
+    testReader.add({type:'ink',page:2,points:[[20,50],[100,50]],color:'#da1622',width:5});
+    testReader.add({type:'highlight',page:3,quads:[[[40,80],[160,80],[40,50],[160,50]]]});
+    window.print=()=>new Promise(resolve=>{window.finishPrint=resolve;});
+  });
+  await page.locator('#print-pdf').click();
+  await expect(page.locator('#print-pages')).toHaveValue('all');
+  await page.locator('#print-dialog [type=submit]').click();
+  await page.waitForFunction(()=>!!window.finishPrint);
+  await expect(page.locator('#leaf-print-pages img')).toHaveCount(3);
+  await expect(page.locator('#leaf-print-pages polyline')).toHaveAttribute('points','50,20 50,100');
+  await expect(page.locator('#leaf-print-pages polygon')).toHaveCount(1);
+  await expect(page.locator('#leaf-print-pages')).toBeHidden();
+  await page.emulateMedia({media:'print'});
+  await expect(page.locator('#app')).toBeHidden();
+  await expect(page.locator('#leaf-print-pages')).toBeVisible();
+  const printed=await lib.PDFDocument.load(await page.pdf({preferCSSPageSize:true,path:testInfo.outputPath('printed.pdf')}));
+  expect(printed.getPageCount()).toBe(sizes.length);
+  for(const [i,sheet] of printed.getPages().entries()){
+    const {width,height}=sheet.getSize();
+    expect(Math.abs(width-sizes[i][0])).toBeLessThan(1);
+    expect(Math.abs(height-sizes[i][1])).toBeLessThan(1);
+  }
+  await page.emulateMedia({media:'screen'});await page.evaluate(()=>finishPrint());
+  await expect(page.locator('#leaf-print-pages,#print-dialog')).toHaveCount(0);
+  await expect(page.locator('#page-number')).toHaveValue('1');
+  await expect(page.locator('#print-pdf')).toBeEnabled();
+  expect(await page.evaluate(()=>[testReader.reader.mode,testReader.marks.length])).toEqual(['single',2]);
+});
+
+test('print shortcuts, narrow menu, invalid ranges and failed rendering keep the reader usable',async({page})=>{
+  await open(page);
+  await page.evaluate(()=>{window.calls=0;window.print=()=>calls++;});
+  await page.keyboard.press('Control+p');await page.keyboard.press('Control+p');
+  await expect(page.locator('#print-dialog')).toHaveCount(1);
+  await page.keyboard.press('Escape');await expect(page.locator('#print-dialog')).toHaveCount(0);
+  await page.setViewportSize({width:430,height:850});await page.locator('#reading-options summary').click();
+  await page.locator('#menu-print-pdf').click();await page.selectOption('#print-pages','custom');
+  await page.fill('#print-range','3-5');await page.locator('#print-dialog [type=submit]').click();
+  await expect(page.locator('#print-range:invalid')).toBeVisible();
+  await page.evaluate(()=>{
+    const get=testReader.pdf.getPage.bind(testReader.pdf);
+    testReader.pdf.getPage=number=>{testReader.pdf.getPage=get;throw new Error('Page unavailable');};
+  });
+  await page.fill('#print-range','2');await page.locator('#print-dialog [type=submit]').click();
+  await expect(page.locator('#toast')).toContainText('Page unavailable');
+  expect(await page.evaluate(()=>calls)).toBe(0);
+  await page.keyboard.press('Control+p');await page.selectOption('#print-pages','current');
+  await page.locator('#print-dialog [type=submit]').click();
+  await expect.poll(()=>page.evaluate(()=>calls)).toBe(1);
+  await expect(page.locator('#leaf-print-pages,#print-dialog')).toHaveCount(0);
+});
+
 test('password entry preserves whitespace and cancelling after an accepted password returns no value',async({page})=>{
   await open(page);
   await page.evaluate(()=>{window.passwordResult=testReader.requestPassword(false);});
@@ -111,16 +266,13 @@ test('password entry preserves whitespace and cancelling after an accepted passw
   expect(await page.evaluate(()=>passwordResult)).toBe(null);
 });
 
-test('legacy comments and images remain in Notes and retain their metadata when edited',async({page})=>{
+test('PDF comments remain in Notes and retain their metadata when edited',async({page})=>{
   await open(page,annotated);await page.locator('#show-notes').click();
-  await expect(page.locator('.note-card')).toHaveCount(3);
+  await expect(page.locator('.note-card')).toHaveCount(2);
   await page.locator('.note-card').filter({hasText:'已保存的中文笔记'}).click();
   await page.locator('#note-text').fill('更新后的中文笔记');await page.locator('#note-add').click();
-  await page.locator('.note-card').filter({hasText:'截图里的想法'}).click();
-  await expect(page.locator('#note-legacy-image')).toBeVisible();await page.locator('#note-close').click();
-  const saved=await downloadedIdeas(page);expect(saved.ideas).toHaveLength(3);
+  const saved=await downloadedIdeas(page);expect(saved.ideas).toHaveLength(2);
   expect(saved.ideas.find(idea=>idea.comment==='更新后的中文笔记').tags).toEqual(['复习']);
-  expect(saved.ideas.find(idea=>idea.type==='screenshot').screenshot).toMatch(/^data:image\/png;base64,/);
   expect(saved.ideas.find(idea=>idea.text==='原文摘录').comment).toBe('我对原文的想法');
 });
 test('area notes cancel without a mark and pending comments persist through save and reopen',async({page})=>{
@@ -349,8 +501,11 @@ test('Clarity remembers each PDF independently through switches, Original, Reset
 
 test('notes stay editable without a modal; hand, pen settings and reading shortcuts stay in the new layout',async({page})=>{
   await open(page);await capture(page);await page.locator('#note-text').fill('新的便笺');await page.keyboard.press('Control+Enter');await page.locator('.note-pin').click();await page.locator('#note-text').fill('可以继续编辑');await page.locator('#note-add').click();await expect(page.locator('dialog[open]')).toHaveCount(0);
-  await page.getByRole('button',{name:'Blue',exact:true}).click();await page.locator('#pen-width').selectOption('4');
-  await page.locator('#document-scroll').click({position:{x:10,y:10}});await page.keyboard.press('p');
+  await page.getByRole('button',{name:'Blue',exact:true}).click();await page.keyboard.press('p');
+  await page.keyboard.press('Control+p');await expect(page.locator('#print-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');await expect(page.locator('#document-scroll')).toHaveAttribute('data-tool','ink');
+  await page.locator('#pen-width-button').click();await page.locator('#pen-width').selectOption('4');
+  await page.locator('#pen-width-button').click();
   const box=await page.locator('.pdf-page[data-page="1"]').boundingBox();await page.mouse.move(box.x+80,box.y+160);await page.mouse.down();await page.mouse.move(box.x+160,box.y+180,{steps:4});await page.mouse.up();
   const ink=await page.evaluate(()=>testReader.marks.find(mark=>mark.type==='ink'));expect(ink.width).toBe(4);expect(ink.color).toBe('#597694');
   await page.keyboard.press('g');const before=await page.locator('#document-scroll').evaluate(el=>el.scrollTop);
@@ -444,16 +599,37 @@ test('Notes open on the right, resize from the left edge and remember their widt
   await page.locator('#reader-panel').selectOption('pages');await expect(handle).toBeHidden();expect((await sidebar.boundingBox()).x).toBe(0);
 });
 
-test('Select keeps a temporary text selection; only Highlight creates a persistent mark',async({page})=>{
+for(const tool of ['highlight','underline'])test(`Clicking ${tool} applies it to the current text selection`,async({page})=>{
   await open(page);
   const text=page.locator('.pdf-page[data-page="1"] .textLayer span').first();
   const select=()=>text.evaluate(el=>{const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));});
   await select();await expect(page.locator('#selection-note')).toBeVisible();expect(await page.evaluate(()=>testReader.marks.length)).toBe(0);
+  const selected=await page.evaluate(()=>testReader.selectedNote());
   await expect(page.locator('.reader-actions .reader-tool span')).toHaveCount(0);
   await expect(page.locator('[data-tool="highlight"]').first()).toHaveAttribute('title','Highlight (H)');
-  await page.locator('.annotation-tools [data-tool="highlight"]').click();await expect(page.locator('#pen-width-button')).toBeHidden();await select();
+  const button=page.locator(`.annotation-tools [data-tool="${tool}"]`);
+  await button.click();await expect(page.locator('#pen-width-button')).toBeHidden();
   await expect.poll(()=>page.evaluate(()=>testReader.marks.length)).toBe(1);
-  expect(await page.evaluate(()=>testReader.marks[0].type)).toBe('highlight');
+  const mark=await page.evaluate(()=>testReader.marks[0]);expect(mark).toMatchObject({...selected,type:tool});
+  await expect(button).toHaveAttribute('aria-pressed','true');await expect(page.locator('#selection-note')).toBeHidden();
+  expect(await page.evaluate(()=>getSelection().isCollapsed)).toBe(true);
+  await page.locator('#undo-mark').click();expect(await page.evaluate(()=>testReader.marks)).toEqual([]);
+  await page.locator('#redo-mark').click();expect(await page.evaluate(()=>testReader.marks)).toEqual([mark]);
+  await button.click();expect(await page.evaluate(()=>testReader.marks.length)).toBe(1);
+  await select();await expect.poll(()=>page.evaluate(()=>testReader.marks.length)).toBe(2);
+  expect(await page.evaluate(()=>testReader.marks[1])).toMatchObject({...selected,type:tool});
+});
+
+for(const [tool,key] of [['highlight','h'],['underline','u']])test(`${key} applies ${tool} to the current text selection`,async({page})=>{
+  await open(page);
+  await page.locator('.pdf-page[data-page="1"] .textLayer span').first().evaluate(el=>{
+    const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);
+    el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+  });
+  await expect(page.locator('#selection-note')).toBeVisible();
+  const selected=await page.evaluate(()=>testReader.selectedNote());
+  await page.keyboard.press(key);
+  expect(await page.evaluate(()=>testReader.marks)).toEqual([expect.objectContaining({...selected,type:tool})]);
 });
 
 test('Notes toggle state follows showing, hiding and switching the sidebar',async({page})=>{
@@ -503,9 +679,8 @@ test('original-file saves retain metadata and detect external changes without ov
   await page.locator('#show-notes').click();await page.locator('.note-card').filter({hasText:'已保存的中文笔记'}).click();await page.locator('#note-text').fill('写回原文件');
   await page.keyboard.press('Control+s');await expect(page.locator('#toast')).toHaveText('PDF saved.');
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await(await savedHandle.getFile()).arrayBuffer())));
-  const ideas=readPdfIdeas(await lib.PDFDocument.load(Uint8Array.from(bytes)),lib);expect(ideas).toHaveLength(3);expect(ideas.some(idea=>idea.comment==='写回原文件')).toBe(true);
+  const ideas=readPdfIdeas(await lib.PDFDocument.load(Uint8Array.from(bytes)),lib);expect(ideas).toHaveLength(2);expect(ideas.some(idea=>idea.comment==='写回原文件')).toBe(true);
   await page.evaluate(async()=>{const stream=await savedHandle.createWritable();await stream.write('Changed elsewhere');await stream.close();});
   await page.keyboard.press('Control+s');await expect(page.locator('#toast')).toContainText('changed outside Leaf');
   expect(await page.evaluate(async()=>(await savedHandle.getFile()).text())).toBe('Changed elsewhere');
 });
-

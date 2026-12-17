@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as lib from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { parseTags, collectIdeas, filterIdeas, applyIdeaChange } from '../src/ideas.js';
+import { parseTags, collectIdeas, filterIdeas } from '../src/ideas.js';
 import { exportAnnotatedPdf, readPdfIdeas } from '../src/pdf-annotations.js';
 
 test('tags are optional, Unicode-friendly and deduplicated without forcing single-word labels', () => {
@@ -20,21 +20,6 @@ test('search combines content, tags, type and page filters without changing orig
   assert.deepEqual(filterIdeas(ideas, { type:'note', sort:'newest' }).map(x=>x.id), ['c','a']);
   assert.deepEqual(filterIdeas(ideas, { query:'missing' }), []);
   assert.deepEqual(ideas.map(x=>x.id), ['a','b','c']);
-});
-
-test('add, edit, delete and tag changes undo and redo with their original positions', () => {
-  const a = { id:'a', comment:'First' }, b = { id:'b', comment:'Second' };
-  const edited = { ...a, comment:'Edited', tags:['Review'] };
-  const change = { before:a, after:edited, index:0 };
-  let marks = applyIdeaChange([a,b], change);
-  assert.deepEqual(marks, [edited,b]);
-  assert.deepEqual(applyIdeaChange(marks, change, true), [a,b]);
-  const removal = { before:edited, after:null, index:0 };
-  marks = applyIdeaChange(marks, removal);
-  assert.deepEqual(marks, [b]);
-  assert.deepEqual(applyIdeaChange(marks, removal, true), [edited,b]);
-  const addition = { before:null, after:a, index:1 };
-  assert.deepEqual(applyIdeaChange(applyIdeaChange([b], addition), addition, true), [b]);
 });
 
 test('optional tags and edited existing notes survive actual PDF save and reopen without duplicates', async () => {

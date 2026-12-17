@@ -31,18 +31,18 @@ internal static class SharedLibraryDaemonBaseline
             string newPdf=Path.Combine(fixture.PdfRoot,"paused-only.pdf");File.Copy(Path.Combine(fixture.PdfRoot,"reading.pdf"),newPdf);
             var bootstrap=(JsonElement)(await recovery.Call("library.init",new{development=true,pdfPath=newPdf}))!;
             if(bootstrap.GetProperty("initialBook").ValueKind!=JsonValueKind.Null||bootstrap.GetProperty("library").GetProperty("books").GetArrayLength()==0)throw new Exception("Paused bootstrap must read the library without importing a new file.");
-            var opened=(JsonElement)(await recovery.Call("pdf.open",new{id="legacy-reading"}))!;string session=opened.GetProperty("session").GetString()!;
+            var opened=(JsonElement)(await recovery.Call("pdf.open",new{id="reading"}))!;string session=opened.GetProperty("session").GetString()!;
             if((await recovery.Call("pdf.render",new{session,page=1,width=400})) is not byte[]{Length:>54})throw new Exception("Paused PDF rendering failed.");
-            using(var exported=new PdfDocument((byte[])(await recovery.Call("pdf.export",new{session,marks=Array.Empty<WebMark>()}))!))if(exported.PageCount==0)throw new Exception("Paused PDF export failed.");
-            await recovery.Call("bookmarks.read",new{id="legacy-reading"});
-            bool rejected=false;try{await recovery.Call("bookmarks.write",new{id="legacy-reading",bookmarks=Array.Empty<PageBookmark>()});}catch(ProtocolException e)when(e.Code==ErrorCode.ReadOnly){rejected=true;}
+            await recovery.Call("client.open");
+            await recovery.Call("bookmark.list",new{documentId="reading"});
+            bool rejected=false;try{await recovery.Call("bookmark.create",new{});}catch(ProtocolException e)when(e.Code==ErrorCode.ReadOnly){rejected=true;}
             if(!rejected)throw new Exception("Paused restart accepted a write.");
-            await recovery.Call("daemon.resume");await recovery.Call("bookmarks.write",new{id="legacy-reading",bookmarks=new[]{new PageBookmark(1,"Resumed","保留当前库")}});
+            await recovery.Call("daemon.resume");
+            await recovery.Call("file.open",new{path=Path.Combine(fixture.PdfRoot,"reading.pdf")});
             using var process=Process.GetProcessById(recovery.Welcome.ProcessId);await recovery.Call("daemon.stop");await process.WaitForExitAsync();
         }
         using(var catalog=new Catalog(fixture.CurrentDatabase))
         {
-            if(catalog.ReadBookmarks("legacy-reading").Single().Note!="保留当前库")throw new Exception("Resumed write was not preserved.");
             if(catalog.FindPath(Path.Combine(fixture.PdfRoot,"paused-only.pdf")) is not null)throw new Exception("Paused bootstrap imported a file.");
         }
         fixture.Write("resources.json",new{scope="25 App-client disconnect/reconnect cycles, same owner, six 1200px pages per cycle, no forced GC; steady-state observation, not a long-term leak proof",pausedRestartPassed=true,samples});Console.WriteLine("Resource lifetime evidence: "+Path.Combine(fixture.Root,"resources.json"));
@@ -71,11 +71,6 @@ internal static class SharedLibraryDaemonBaseline
         await Measure("pdfOpenAndFirstRender800",async()=>{var session=await Open(longId);await client.Call("pdf.render",new{session,page=1,width=800});},20);
         var current=await Open(longId);int page=0;
         await Measure("pageRender800",()=>client.Call("pdf.render",new{session=current,page=page++%160+1,width=800}));
-        foreach(int count in new[]{1,100,1000})
-        {
-            var bookmarks=Enumerable.Range(1,count).Select(p=>new PageBookmark(p,"Bookmark "+p,new string('n',128))).ToList();int version=0;
-            await Measure("bookmarkArrayWrite"+count,()=>{bookmarks[0]=bookmarks[0] with{Note="edited "+version++};return client.Call("bookmarks.write",new{id="legacy-reading",bookmarks});});
-        }
         await Measure("largePdfOpenAndFirstRender800",async()=>{var session=await Open(largeId);await client.Call("pdf.render",new{session,page=1,width=800});},10);
         current=await Open(largeId);page=0;
         var writer=Task.Run(async()=>{for(int i=0;i<40;i++)await client.Call("file.open",new{path=Path.Combine(fixture.PdfRoot,"reading.pdf")});});

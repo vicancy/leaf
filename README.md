@@ -2,7 +2,7 @@
 
 A local PDF library and reader for Windows, with an Edge / Chrome extension. Organize documents with tags, virtual shelves, and combined filters without moving the original files. The desktop app uses C# / WinUI, PDFium, and SQLite; the extension uses PDF.js. Both share the reading interface.
 
-New desktop libraries share bookmarks, metadata, reading positions, and notes, with annotations saved to the library and written back to PDFs automatically. Connect the extension to the registered desktop service to use the same library, or keep using its standalone browser library. Existing desktop libraries require an explicit upgrade; see the [desktop guide](native/README.md) for installation, connection, and recovery details.
+New desktop libraries share bookmarks, metadata, reading positions, and notes, with annotations saved to the library and written back to PDFs automatically. Connect the extension to the registered desktop service to use the same library, or keep using its standalone browser library. Leaf opens current-format libraries only. See the [desktop guide](native/README.md) for installation, connection, and recovery details.
 
 Read and annotate locally without an account. Leaf supports continuous highlighting, underlining, mouse or pen drawing, text notes, undo and redo, and standard PDF annotation export. Manually opening a file requires no website permissions; automatic opening is an optional permission.
 
@@ -22,9 +22,9 @@ The installer downloads and verifies the desktop app and extension from the matc
 
 1. Open `edge://extensions` or `chrome://extensions` and enable **Developer mode**.
 2. Choose **Load unpacked** and select `%LocalAppData%\Leaf\BrowserExtension`. The installer has already extracted the files; select the folder, not the ZIP.
-3. Click the Leaf extension icon to open its library. To share the desktop library, open the desktop app once, run `leaf extension connect`, then choose **Shared library** in the extension's Settings and allow the connection.
+3. Click the Leaf extension icon to open its library. To share the desktop library, open the desktop app once, run `leaf extension connect`, then choose **Connect to desktop library** in the extension's Settings and allow the connection.
 
-The ZIP is saved to `%LocalAppData%\Leaf\Leaf-extension.zip`, and the instructions are saved to `%LocalAppData%\Leaf\EXTENSION.txt`. The extension is distributed through GitHub rather than browser stores. Managed browsers may restrict developer extensions. An older extension loaded from `dist` may have a different ID; preserve it and handle any standalone library data before migrating.
+The ZIP is saved to `%LocalAppData%\Leaf\Leaf-extension.zip`, and the instructions are saved to `%LocalAppData%\Leaf\EXTENSION.txt`. The extension is distributed through GitHub rather than browser stores. Managed browsers may restrict developer extensions.
 
 Without Node.js, download `Leaf-win-x64.zip` from [GitHub Releases](https://github.com/vicancy/leaf/releases), extract the entire folder, and run `Leaf.exe`. For the extension, download `Leaf-extension.zip`, extract it to a permanent folder, and load it using the steps above.
 
@@ -39,13 +39,11 @@ leaf --version
 
 The extension folder and ID stay the same. Click **Reload** on Leaf in the browser's extensions page, then reopen the reader. Do not remove and reinstall the extension, as that can delete its standalone browser library data. If you download the ZIP manually, update the files in the original folder and click Reload.
 
-If you previously installed Leaf with `dotnet tool`, close the old app and run `dotnet tool uninstall --global Leaf.Reader` before installing the npm version, so the two `leaf` commands do not conflict. Your library remains in `%LocalAppData%\Leaf\Native`. Run `leaf extension connect` once after migrating.
-
 Before uninstalling the desktop app, run `leaf extension disconnect` to remove its browser connection, then run `npm uninstall -g @vicancy/leaf`. Uninstalling preserves PDFs, the desktop library, and extension files. Remove the extension from the browser's extensions page when you no longer need it.
 
 ## Reading
 
-The highlighter and pen stay selected between annotations. Shortcuts: `H` highlight, `U` underline, `P` pen, `N` note, `V` / `Esc` select, and `F` focus mode. Use `Ctrl+S` to save, `Ctrl+Shift+S` to save a copy, and `Ctrl+Z` to undo.
+The highlighter and pen stay selected between annotations. Shortcuts: `H` highlight, `U` underline, `P` pen, `N` note, `V` / `Esc` select, and `F` focus mode. Use `Ctrl+S` to save, `Ctrl+Shift+S` to save a copy, `Ctrl+P` to print all pages, the current page, or a range, and `Ctrl+Z` to undo.
 
 ## Open PDFs automatically
 
@@ -67,7 +65,7 @@ Leaf does not connect to a BOOX account or synchronize reading positions. Annota
 
 The document title, page number, and zoom controls share one row. The annotation toolbar includes Hand, Clarity, highlight, underline, pen, Note, colors, undo, and redo, with horizontal, vertical, and compact layouts. The Notes sidebar opens when needed. Shared libraries do not add sample documents by default.
 
-- **Fit width** fills the reading area; **Fit page** shows a whole page. **Continuous** scrolls through pages. **Single page** scrolls within a page and turns pages when you reach its edge. You can also use the page number, arrow keys, Page Up, and Page Down. The annotation sidebar starts collapsed.
+- **Fit width** fills the reading area; **Fit page** shows a whole page. **Continuous** scrolls through pages. **Single page** scrolls within a page and turns pages when you reach its edge. You can also use the page number, arrow keys, Page Up, and Page Down. Double-click the gap between pages to hide or show blank margins. The annotation sidebar starts collapsed.
 - Pages render on demand. Zoom, focus mode, and local reading positions are supported.
 - `Ctrl` + mouse wheel zooms around the pointer and leaves the fit mode. Manual zoom stays in effect until you select Fit width or Fit page, or open another document.
 - Choose **Hand** (`G`) to drag the page with the left mouse button. Release to stop; `Esc` / `V` returns to text selection. The hand tool does not add annotations.
@@ -77,7 +75,6 @@ The document title, page number, and zoom controls share one row. The annotation
 - Select text and choose **Add note**, or use **Note** (`N`) to drag an area on the page. Enter inserts a line break, `Ctrl+Enter` saves and closes, and `Esc` discards unsaved input. Area notes store a location, not a screenshot.
 - Shared-library annotations are saved automatically to Leaf and written back to the PDF. Save status and retry controls appear in the reader. Standalone browser mode keeps local drafts and requires an explicit save to write annotations into the PDF. Leaf warns before leaving with unsaved input.
 - Adding, editing, and deleting annotations support undo and redo. Conflicting shared-note edits preserve your input. Editing existing FreeText content and annotation shapes is not supported yet.
-- Older screenshot annotations can still be read, displayed, and exported with their images, Chinese comments, and metadata. Data that cannot be converted directly remains available for review and export in Settings.
 - Encrypted PDFs are read-only. Form filling, digital signing, and cloud synchronization are not included. The shared reader supports document outlines and full-text PDF search.
 - Saving rewrites the PDF. Do not use this preview to modify documents whose digital signatures must remain valid.
 - Dark mode changes the reader interface while keeping the PDF's original page colors.
@@ -97,4 +94,4 @@ Open the local address printed in the terminal to preview the app. A standalone 
 
 During development, load `dist` from the browser's extensions page. `npm run build -- --release-extension` creates release content with the fixed extension ID. Publishing a GitHub Release with a numeric version tag, such as `v0.3.9`, triggers Windows CI to run checks and attach the desktop ZIP, extension ZIP, local .NET tool source ZIP, and checksum file. The tag, npm package, extension, and C# project versions must match. Published assets are not overwritten.
 
-Run `npm run test:library -- reader-tools.spec.mjs` for headless reading and annotation checks. Compatibility checks for saving and restoring older screenshot annotations are included in `npm test`. Windows tests use the installed Edge browser; on other platforms, install Chromium with `npx playwright install chromium`. Tests use isolated browser sessions and synthetic PDFs.
+Run `npm run test:library -- reader-tools.spec.mjs` for headless reading and annotation checks. Windows tests use the installed Edge browser; on other platforms, install Chromium with `npx playwright install chromium`. Tests use isolated browser sessions and synthetic PDFs.

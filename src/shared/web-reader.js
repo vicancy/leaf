@@ -4,12 +4,7 @@ import { collectIdeas, parseTags } from '../ideas.js';
 import { bindHandPan } from '../hand-pan.js';
 import { regionNote, noteAnchor, isNote } from '../notes.js';
 import { icon } from './icons.js';
-
-const svg = (tag,attributes) => {
-  const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
-  for(const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
-  return node;
-};
+import { drawPageMarks, svg } from './page-marks.js';
 let engine;
 async function pdfEngine() {
   engine ||= import('../vendor/pdf.mjs').then(pdfjs => {
@@ -29,11 +24,11 @@ async function exportEngine() {
 }
 
 export class WebReader {
-  constructor({container,pages,onProgress,onMarks,onError,onCompose,onIdea,onSelection,onDraw,canCompose,requestPassword}) {
-    Object.assign(this,{container,pages,onProgress,onMarks,onError,onCompose,onIdea,onSelection,onDraw,canCompose,requestPassword});
+  constructor({container,pages,onProgress,onMarks,onError,onCompose,onIdea,onSelection,onDraw,canCompose,requestPassword,hideWhitespace,onWhitespaceChange}) {
+    Object.assign(this,{container,pages,onProgress,onMarks,onError,onCompose,onIdea,onSelection,onDraw,canCompose,requestPassword,hideWhitespace,onWhitespaceChange});
     this.tool='select';this.color='#e3b552';this.penWidth=2.5;this.marks=[];this.existing=[];this.undoStack=[];this.redoStack=[];
     this.clarityEnabled=!!document.getElementById('leaf-page-clarity');
-    this.pan=bindHandPan({container,enabled:()=>this.tool==='hand',allowed:()=>!!this.pdf&&!this.drawing&&!this.capturing,onEnd:()=>this.reader?.schedule()});
+    this.pan=bindHandPan({container,enabled:()=>this.tool==='hand',allowed:()=>!!this.pdf&&!this.drawing,onEnd:()=>this.reader?.schedule()});
     window.addEventListener('pointerup',()=>setTimeout(()=>{this.selecting=false;this.reader?.schedule();},0));
     window.addEventListener('pointercancel',()=>{this.selecting=false;this.reader?.schedule();});
     document.addEventListener('selectionchange',()=>{
@@ -59,7 +54,7 @@ export class WebReader {
     let pdf,existing=[];
     try {
       pdf=await task.promise;await pdf.getPage(1);
-      if(!this.encrypted){
+      if(!this.encrypted&&!this.sharedNotes){
         const lib=await exportEngine();
         try{existing=readPdfIdeas(await lib.PDFDocument.load(bytes),lib);}
         catch(error){if(/encrypt/i.test(error.message))this.encrypted=true;else throw error;}
@@ -68,25 +63,25 @@ export class WebReader {
     catch(error) {await task.destroy();throw error;}
     this.reader?.clear();await this.task?.destroy();this.task=task;this.pdf=pdf;this.source=bytes;
     this.existing=existing;this.marks=this.encrypted?[]:marks;this.undoStack=[];this.redoStack=[];this.textCache=new Map();
-    if(!this.reader) this.reader=new DocumentReader({container:this.container,pages:this.pages,pdfjs,onCreate:view=>this.bindPage(view),onActive:view=>this.onProgress(view,pdf.numPages),onRender:view=>this.draw(view),onError:this.onError,isLocked:()=>this.isInteractionLocked()});
+    if(!this.reader) this.reader=new DocumentReader({container:this.container,pages:this.pages,pdfjs,onCreate:view=>this.bindPage(view),onActive:view=>this.onProgress(view,pdf.numPages),onRender:view=>this.draw(view),onError:this.onError,isLocked:()=>this.isInteractionLocked(),hideWhitespace:this.hideWhitespace,onWhitespaceChange:this.onWhitespaceChange});
     this.reader.clarityEnabled=this.clarityEnabled;
     // The callback must refer to the current document after switching books.
     this.reader.onActive=view=>this.onProgress(view,this.pdf.numPages);
     this.setTool('select');await this.reader.open(pdf,page);this.onMarks(this.marks);
   }
-  isInteractionLocked() {return !!(this.drawing||this.selecting||this.capturing||this.pan.active);}
+  isInteractionLocked() {return !!(this.drawing||this.selecting||this.pan.active);}
   setTool(tool) {
-    if(this.capturing||(this.saving&&tool!=='select'))return false;
+    if(this.saving&&tool!=='select')return false;
     if((this.encrypted||this.annotationsReadOnly) && !['select','hand'].includes(tool)) {this.onError(new Error('This PDF is read-only.'));return false;}
     if(!['select','hand','highlight','underline','ink','note'].includes(tool))return false;
-    const selection=tool==='note'?this.selectedNote():null;
-    if(selection&&!this.canCompose())return false;
+    const selection=['note','highlight','underline'].includes(tool)?this.selectedNote():null;
+    if(selection&&tool==='note'&&!this.canCompose())return false;
     this.cancelDrawing();this.pan.cancel();
     this.tool=tool;
     this.container.dataset.tool=tool;
     this.reader?.views.forEach(view=>view.element.dataset.tool=tool);
     window.getSelection()?.removeAllRanges();this.onSelection?.(null);
-    if(selection)this.onCompose(selection);return true;
+    if(selection){if(tool==='note')this.onCompose(selection);else this.add({...selection,type:tool});}return true;
   }
   changed() {this.draw();this.onMarks(this.marks);}
   get ideas() {return collectIdeas(this.existing,this.marks);}
@@ -109,29 +104,20 @@ export class WebReader {
     this.marks=[...this.marks,added];this.changed();return added;
   }
   remove(id) {if(this.sharedNotes)return this.sharedNotes.remove(id);if(this.encrypted||this.annotationsReadOnly||!this.marks.some(mark=>mark.id===id&&mark.type!=='existing'))return;this.undoStack.push(this.marks);this.redoStack=[];this.marks=this.marks.filter(mark=>mark.id!==id);this.changed();}
-  undo() {if(this.sharedNotes)return this.sharedNotes.undo();if(this.saving||this.drawing||this.capturing||!this.undoStack.length)return;this.redoStack.push(this.marks);this.marks=this.undoStack.pop();this.changed();}
-  redo() {if(this.sharedNotes)return this.sharedNotes.redo();if(this.saving||this.drawing||this.capturing||!this.redoStack.length)return;this.undoStack.push(this.marks);this.marks=this.redoStack.pop();this.changed();}
+  undo() {if(this.sharedNotes)return this.sharedNotes.undo();if(this.saving||this.drawing||!this.undoStack.length)return;this.redoStack.push(this.marks);this.marks=this.undoStack.pop();this.changed();}
+  redo() {if(this.sharedNotes)return this.sharedNotes.redo();if(this.saving||this.drawing||!this.redoStack.length)return;this.undoStack.push(this.marks);this.marks=this.redoStack.pop();this.changed();}
   draw(view) {
     if(!view){this.reader?.views.filter(view=>view.ready).forEach(view=>this.draw(view));return;}
     if(!view.ready||!view.viewport)return;
-    const screen=point=>view.viewport.convertToViewportPoint(...point);
     view.marks.replaceChildren();view.pins.replaceChildren();
-    for(const mark of [...this.marks,...(this.notePreview?[this.notePreview]:[])].filter(mark=>mark.page===view.number&&!mark.needsReview&&!this.notesReadOnlyReason)) {
-      if(mark.type==='highlight'||mark.type==='underline') for(const quad of mark.quads) {
-        const [tl,tr,bl,br]=quad.map(screen);
-        view.marks.append(mark.type==='highlight'?svg('polygon',{points:[tl,tr,br,bl].map(p=>p.join(',')).join(' '),fill:mark.color,opacity:mark.opacity??.35}):svg('line',{x1:bl[0],y1:bl[1],x2:br[0],y2:br[1],stroke:mark.color,'stroke-width':1.3*view.scale}));
-      }
-      else if(mark.type==='ink')for(const path of mark.paths||[mark.points])view.marks.append(svg('polyline',{points:path.map(screen).map(p=>p.join(',')).join(' '),fill:'none',stroke:mark.color,'stroke-width':mark.width*view.scale*(view.viewport.userUnit||1),'stroke-linecap':'round','stroke-linejoin':'round'}));
-      else if(mark.type==='screenshot') {
-        const [x,y]=screen([mark.rect[0],mark.rect[1]]),[right,bottom]=screen([mark.rect[2],mark.rect[3]]);
-        view.marks.append(svg('rect',{x:Math.min(x,right),y:Math.min(y,bottom),width:Math.abs(right-x),height:Math.abs(bottom-y),fill:'none',stroke:mark.color,'stroke-width':view.scale}));
-      }
-    }
+    const marks=this.notePreview?[...this.marks,this.notePreview]:this.marks;
+    if(!this.notesReadOnlyReason)drawPageMarks(view.marks,view.viewport,marks.filter(mark=>mark.page===view.number));
     for(const idea of this.ideas.filter(idea=>idea.page===view.number&&isNote(idea)&&!idea.needsReview&&!this.notesReadOnlyReason)) {
       const anchor=noteAnchor(idea,view.viewport);if(!anchor)continue;
       const [x,y]=anchor,pin=document.createElement('button');pin.className='note-pin';pin.innerHTML=icon('note');pin.title=idea.comment||'Open note';pin.setAttribute('aria-label',`Note: ${idea.comment||'Open note'}`);pin.setAttribute('aria-expanded',String(this.activeNoteId===idea.id));pin.style.left=x+'px';pin.style.top=y+'px';pin.style.setProperty('--note-color',idea.color);pin.dataset.noteId=idea.id;
       pin.onclick=()=>this.onIdea(idea.id);view.pins.append(pin);
     }
+    this.reader?.refreshWhitespace(view);
     this.onDraw?.();
   }
   cancelDrawing(){const drawing=this.drawing;if(!drawing)return false;this.drawing=null;this.draw(drawing.view);for(const layer of [drawing.view.marks,drawing.view.element])if(layer.hasPointerCapture(drawing.pointerId))layer.releasePointerCapture(drawing.pointerId);this.reader?.schedule();return true;}
@@ -171,7 +157,7 @@ export class WebReader {
     });
     view.text.addEventListener('pointerup',()=>setTimeout(()=>this.capture(view),0));
     view.marks.addEventListener('pointerdown',async event=>{
-      if(event.button!==0||!view.ready||this.drawing||this.capturing||this.encrypted||this.annotationsReadOnly||this.saving)return;
+      if(event.button!==0||!view.ready||this.drawing||this.encrypted||this.annotationsReadOnly||this.saving)return;
       if(this.tool!=='ink')return;
       event.preventDefault();view.marks.setPointerCapture(event.pointerId);
       const point=this.point(event,view),color='#'+[1,3,5].map(i=>Math.round(parseInt(this.color.slice(i,i+2),16)*.65).toString(16).padStart(2,'0')).join(''),width=this.penWidth,element=svg('polyline',{points:point.join(','),fill:'none',stroke:color,'stroke-width':width*view.scale,'stroke-linecap':'round','stroke-linejoin':'round'});

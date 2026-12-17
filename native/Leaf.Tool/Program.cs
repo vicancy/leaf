@@ -20,10 +20,6 @@ if (args is ["--help"] or ["-h"])
         leaf --scan-root <directory> Limit discovery to this folder for this run
         leaf --library status --data-dir <directory>
         leaf --library pause|resume|stop|backup --data-dir <directory>
-        leaf --library prepare-bookmarks|activate-bookmarks --data-dir <directory>
-        leaf --library prepare-library|activate-library --data-dir <directory>
-        leaf --library prepare-notes|activate-notes|enable-writeback --data-dir <directory>
-        leaf --library upgrade-notes --data-dir <directory>
         leaf --library restore --data-dir <directory> --restore <backup.db>
         leaf --library register-native --data-dir <directory> --development-extension-id <id>
         leaf --library unregister-native

@@ -7,7 +7,6 @@ public sealed partial class Catalog
 {
     public JsonElement LibraryCommand(SharedClient client,string method,JsonElement p)
     {
-        if(!Unified)throw new ProtocolException(ErrorCode.UpgradeRequired,"Enable the shared library profile first.");
         return ExecuteSharedCommand(client,method,p,()=>ApplyLibraryMutation(method,p),
             new ApiError(ErrorCode.Conflict,"That name or relationship already exists, or its owner changed."));
     }
@@ -17,7 +16,6 @@ public sealed partial class Catalog
         if(method=="library.edit")return ApplyLibraryEdit(p);
         if(method=="library.discovery")return ApplyDiscovery(Text("action"),p.TryGetProperty("id",out var id)?id.GetString():null,p.TryGetProperty("folder",out var folder)?folder.GetString():null);
         if(method.StartsWith("annotation.",StringComparison.Ordinal))return ApplyAnnotationMutation(method,p);
-        if(method=="library.resolveImport")return ResolveLibraryImport(p);
         if(method=="document.patchMetadata")
         {
             string document=Text("documentId");RequireDocument(document);var before=MetadataValue(document);long version=before.GetProperty("metadataVersion").GetInt64();

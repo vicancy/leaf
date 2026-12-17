@@ -1,16 +1,17 @@
 import { icon, escapeHtml as esc } from './icons.js';
 import { filterIdeas } from '../ideas.js';
-import { isNote, noteLabel, noteAnchor, notePopupPosition, noteColors } from '../notes.js';
+import { noteLabel, noteAnchor, notePopupPosition, noteColors, noteCategories, annotationCategory, groupNotes, groupNotesByPage } from '../notes.js';
 import { annotationMark } from './annotation-store.js';
 
 export function createReaderNotes({getReader,container,shell,toast}) {
   const $=id=>document.getElementById(id);
-  let active=null,selection=null,query='',scope='all',sort='page',opening=0,saveTimer,maxTimer,savePromise,leavePromise,composing=false,submitting=false,deleting=false;
+  const expandedPages=new Set();
+  let active=null,selection=null,query='',scope='all',type='all',sort='page',opening=0,saveTimer,maxTimer,savePromise,leavePromise,composing=false,submitting=false,deleting=false;
   const composer=document.createElement('section');
   composer.id='note-composer';composer.className='reader-composer';composer.hidden=true;
   composer.setAttribute('role','dialog');composer.setAttribute('aria-label','Note');
-  composer.innerHTML='<div class="composer-heading"><span id="note-source"></span><details id="note-menu"><summary class="icon-button" aria-label="Note options">'+icon('more')+'</summary><div class="note-menu-actions"><button id="note-discard">Cancel changes</button><button id="note-delete">Delete note</button></div></details><button id="note-close" class="icon-button" aria-label="Save and close note">'+icon('close')+'</button></div>'
-    +'<blockquote id="note-excerpt" hidden></blockquote><img id="note-legacy-image" alt="Previously saved region" hidden>'
+  composer.innerHTML='<div class="composer-heading"><span id="note-source"></span><button id="note-delete" class="icon-button" aria-label="Delete note" title="Delete note">'+icon('trash')+'</button><details id="note-menu"><summary class="icon-button" aria-label="Note options">'+icon('more')+'</summary><div class="note-menu-actions"><button id="note-discard">Cancel changes</button></div></details><button id="note-close" class="icon-button" aria-label="Save and close note">'+icon('close')+'</button></div>'
+    +'<blockquote id="note-excerpt" hidden></blockquote>'
     +'<textarea id="note-text" rows="5" aria-label="Comment" placeholder="Enter your comment here…"></textarea>'
     +'<div id="note-colors" class="annotation-colors" role="group" aria-label="Note color">'+noteColors.map(([color,name])=>'<button class="annotation-swatch" style="--swatch:'+color+'" data-note-color="'+color+'" aria-label="'+name+'" title="'+name+'"></button>').join('')+'</div>'
     +'<dl class="note-properties"><dt>Created time</dt><dd><time id="note-created"></time></dd><dt>Updated time</dt><dd><time id="note-updated"></time></dd></dl>'
@@ -21,7 +22,12 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   const action=document.createElement('button');action.id='selection-note';action.className='selection-note';action.hidden=true;action.innerHTML=icon('noteAdd')+'Add note';shell.append(action);
   action.onpointerdown=event=>event.preventDefault();
   action.onclick=()=>{const value=selection;if(value){compose(value);window.getSelection()?.removeAllRanges();}};
-  function textChanged(){return !!active&&(getReader()?.sharedNotes?$('note-text').value:$('note-text').value.trim())!==(active.comment||'');}
+  function emptyDraft(){return !!active&&!active.id&&!$('note-text').value.trim();}
+  function needsSave(){
+    if(!active||emptyDraft())return false;
+    const comment=getReader()?.sharedNotes?$('note-text').value:$('note-text').value.trim();
+    return !active.id||comment!==(active.comment||'')||active.color!==active.savedColor;
+  }
   function showTimes(value){
     for(const field of ['created','updated']){
       const element=$('note-'+field),date=new Date(value[field]||NaN);
@@ -31,6 +37,7 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   }
   function scheduleSave(){
     if(!getReader()?.sharedNotes||!active||active.error||composing||deleting||$('note-text').readOnly)return;
+    if(emptyDraft()){clearTimeout(saveTimer);clearTimeout(maxTimer);maxTimer=null;$('note-feedback').textContent='Add a comment to save.';return;}
     clearTimeout(saveTimer);saveTimer=setTimeout(saveShared,250);maxTimer??=setTimeout(saveShared,300);
     $('note-feedback').textContent='Saving…';
   }
@@ -40,18 +47,19 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   async function performSave(retry){
     clearTimeout(saveTimer);clearTimeout(maxTimer);maxTimer=null;
     const controller=getReader()?.sharedNotes,value=active;if(!controller||!value||composing||submitting||deleting||value.error&&!retry)return false;
-    if(value.id&&!value.error&&!textChanged()&&value.color===value.savedColor)return true;
+    if(emptyDraft())return true;
+    if(!value.error&&!needsSave())return true;
     const comment=$('note-text').value,color=value.color;submitting=true;$('note-feedback').textContent='Saving…';
     try{
       let result;
       if(retry&&value.error)result=await controller.retry(value.id,{comment,color});
-      else if(!value.id){const added=controller.add({...value,comment});value.id=added.id;await controller.flush();result=controller.records.get(value.id);}
+      else if(!value.id){const added=controller.add({...value,comment});value.id=added.id;result=await controller.flushNote(value.id);}
       else result=await controller.update(value.id,{comment,color},value.version);
       if(!result)throw controller.errors.get(value.id)||new Error('The Note was not saved.');
-      if(active===value){value.error=null;value.version=result.version;value.comment=comment;value.savedColor=color;value.created=result.created;value.updated=result.updated;showTimes(value);if(!deleting)$('note-feedback').textContent='Saved in Leaf';getReader().previewNote(null);}
+      if(active===value){value.error=null;value.version=result.version;value.comment=comment;value.savedColor=color;value.created=result.created;value.updated=result.updated;showTimes(value);$('note-delete').hidden=false;if(!deleting)$('note-feedback').textContent='Saved in Leaf';getReader().previewNote(null);}
       return true;
     }catch(error){if(active===value){value.error=error;$('note-feedback').textContent=error.code==='Conflict'?'Changed elsewhere. Your input is kept.':error.message;$('note-add').hidden=false;$('note-add').title='Retry with current version';}return false;}
-    finally{submitting=false;if(active===value&&!value.error&&(textChanged()||value.color!==value.savedColor))scheduleSave();}
+    finally{submitting=false;if(active===value&&!value.error&&needsSave())scheduleSave();}
   }
   function close(){
     clearTimeout(saveTimer);clearTimeout(maxTimer);maxTimer=null;
@@ -62,9 +70,9 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   function commitPending(){
     if(deleting)return false;
     if(!active)return true;
-    if(getReader()?.sharedNotes){if(composing||submitting||active.error)return false;if(!active.id||textChanged()||active.color!==active.savedColor){void saveShared();return false;}close();return true;}
+    if(getReader()?.sharedNotes){if(composing||submitting||active.error)return false;if(needsSave()){void saveShared();return false;}close();return true;}
     const reader=getReader(),comment=$('note-text').value.trim(),value=active;
-    if(reader.saving&&(textChanged()||!value.id)){toast('Wait for the PDF to finish saving.');return false;}
+    if(reader.saving&&(needsSave()||!value.id)){toast('Wait for the PDF to finish saving.');return false;}
     if(!value.id){close();if(comment)reader.add({...value,comment});}
     else {close();if(comment!==(value.comment||''))reader.updateIdea(value.id,{comment});}
     return true;
@@ -84,7 +92,7 @@ export function createReaderNotes({getReader,container,shell,toast}) {
         return false;
       }
       if(active!==value)return false;
-      if(!textChanged()&&value.color===value.savedColor){close();return true;}
+      if(!needsSave()){close();return true;}
     }
     return false;
   }
@@ -100,12 +108,12 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   }
   function fill(value){
     active={...value,savedColor:value.color};composer.hidden=false;action.hidden=true;selection=null;
+    if(value.id)expandedPages.add(annotationCategory(value)+':'+value.page);
     reanchor.hidden=!getReader().sharedNotes||!value.needsReview||value.kind==='unsupported'||getReader().annotationsReadOnly;
     $('note-source').textContent=noteLabel(value)+' · Page '+value.page;
     showTimes(value);
     $('note-text').value=value.comment||'';$('note-text').readOnly=getReader().encrypted||getReader().annotationsReadOnly||value.type==='FreeText'||value.kind==='unsupported'||value.needsReview;
     $('note-excerpt').hidden=!value.text;$('note-excerpt').textContent=value.text||'';
-    $('note-legacy-image').hidden=!value.screenshot;if(value.screenshot)$('note-legacy-image').src=value.screenshot;else $('note-legacy-image').removeAttribute('src');
     $('note-colors').hidden=$('note-text').readOnly||!!value.id&&!getReader().sharedNotes;$('note-delete').hidden=!value.id||value.existing||getReader().encrypted||getReader().annotationsReadOnly||value.kind==='unsupported';
     $('note-add').disabled=$('note-text').readOnly;$('note-feedback').textContent=$('note-text').readOnly?'Read-only note':'Ctrl Enter to save · Esc to cancel';
     composer.style.setProperty('--note-color',value.color||noteColors[0][0]);
@@ -124,21 +132,40 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   }
   function showSelection(value){selection=value;if(active)value=null;action.hidden=!value;if(value)position();}
   function renderIfMounted(){if(container.querySelector('#notes-root'))render();}
+  function noteCard(note,index){
+    return '<button class="note-card" data-note-id="'+esc(note.id)+'" aria-pressed="'+(active?.id===note.id)+'" style="--note-color:'+(/^#[0-9a-f]{6}$/i.test(note.color)?note.color:noteColors[0][0])+'"><span class="note-meta">'+(index===undefined?'Page '+note.page+' · '+noteLabel(note):noteLabel(note)+' '+(index+1))+'</span>'+(note.text?.trim()?'<blockquote>'+esc(note.text)+'</blockquote>':'')+(note.comment?.trim()?'<p>'+esc(note.comment)+'</p>':'')+(note.tags?.length?'<span class="note-tags">'+note.tags.map(esc).join(' · ')+'</span>':'')+'</button>';
+  }
+  function pageCards(group){
+    return groupNotesByPage(group.notes).map(page=>{
+      if(page.notes.length===1)return noteCard(page.notes[0]);
+      const key=group.type+':'+page.page,label=group.type==='ink'?'ink annotations':group.label.toLowerCase();
+      return '<details class="note-page" data-note-page="'+key+'"'+(expandedPages.has(key)?' open':'')+'><summary>Page '+page.page+' · '+page.notes.length+' '+label+'</summary><div class="note-page-items">'+page.notes.map(noteCard).join('')+'</div></details>';
+    }).join('');
+  }
   function render(){
     const reader=getReader();if(!reader)return;
     if(!container.querySelector('#notes-root')){
       container.innerHTML='<div id="notes-root"><div class="notes-heading"><span id="notes-count" role="status"></span></div>'
         +'<input id="notes-search" type="search" aria-label="Search notes" placeholder="Search notes…">'
-        +'<div class="notes-filters"><select id="notes-scope" aria-label="Notes on page"><option value="all">All pages</option><option value="current">Current page</option></select><select id="notes-sort" aria-label="Sort notes"><option value="page">Page order</option><option value="newest">Newest first</option></select></div><div id="notes-list"></div></div>';
-      $('notes-search').value=query;$('notes-scope').value=scope;$('notes-sort').value=sort;
+        +'<div class="notes-filters"><select id="notes-type" aria-label="Annotation type"><option value="all">All types</option>'+noteCategories.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select><select id="notes-scope" aria-label="Notes on page"><option value="all">All pages</option><option value="current">Current page</option></select><select id="notes-sort" aria-label="Sort notes"><option value="page">Page order</option><option value="newest">Newest first</option></select></div><div id="notes-list"></div></div>';
+      $('notes-search').value=query;$('notes-scope').value=scope;$('notes-type').value=type;$('notes-sort').value=sort;
       $('notes-search').oninput=()=>{query=$('notes-search').value;render();};
       $('notes-scope').onchange=()=>{scope=$('notes-scope').value;render();};$('notes-sort').onchange=()=>{sort=$('notes-sort').value;render();};
-      $('notes-list').onclick=event=>{const button=event.target.closest('[data-note-id]');if(button)void select(button.dataset.noteId);};
+      $('notes-type').onchange=()=>{type=$('notes-type').value;render();};
+      $('notes-list').onclick=event=>{
+        const page=event.target.closest('.note-page>summary')?.parentElement;
+        if(page){
+          // Update the state synchronously, before a sidebar switch can remove the DOM.
+          event.preventDefault();const key=page.dataset.notePage,open=!expandedPages.has(key);
+          if(open)expandedPages.add(key);else expandedPages.delete(key);page.open=open;return;
+        }
+        const button=event.target.closest('[data-note-id]');if(button)void select(button.dataset.noteId);
+      };
     }
-    const all=reader.sharedNotes?reader.ideas:reader.ideas.filter(isNote),list=filterIdeas(all,{query,page:scope==='current'?reader.reader.page:null,sort});
-    $('notes-count').textContent=(list.length===all.length?all.length:list.length+' of '+all.length)+(all.length===1?' note':' notes');
-    $('notes-list').innerHTML=list.length?list.map(note=>'<button class="note-card" data-note-id="'+esc(note.id)+'" aria-pressed="'+(active?.id===note.id)+'" style="--note-color:'+(/^#[0-9a-f]{6}$/i.test(note.color)?note.color:noteColors[0][0])+'"><span class="note-meta">Page '+note.page+' · '+noteLabel(note)+'</span>'+(note.text?'<blockquote>'+esc(note.text)+'</blockquote>':'')+'<p>'+esc(note.comment||'No comment')+'</p>'+(note.tags?.length?'<span class="note-tags">'+note.tags.map(esc).join(' · ')+'</span>':'')+'</button>').join(''):
-      '<div class="notes-empty"><h3>'+(all.length?'No matching notes':'No notes yet')+'</h3><p>'+(all.length?'Try another search or page filter.':'Select text and choose Add note, or use Note to drag an area on the page.')+'</p></div>';
+    const all=reader.ideas,groups=groupNotes(filterIdeas(all,{query,type,page:scope==='current'?reader.reader.page:null,sort})),count=groups.reduce((sum,group)=>sum+group.notes.length,0);
+    $('notes-count').textContent=(count===all.length?all.length:count+' of '+all.length)+(all.length===1?' annotation':' annotations');
+    $('notes-list').innerHTML=count?groups.map(group=>'<section class="note-group" data-note-type="'+group.type+'" aria-labelledby="notes-group-'+group.type+'"><h3 class="note-group-heading" id="notes-group-'+group.type+'"><span>'+group.label+'</span><span class="note-group-count">'+group.notes.length+'</span></h3>'+pageCards(group)+'</section>').join(''):
+      '<div class="notes-empty"><h3>'+(all.length?'No matching annotations':'No annotations yet')+'</h3><p>'+(all.length?'Try another search, type or page filter.':'Select text to highlight or underline it, or use Note to add a comment.')+'</p></div>';
   }
   $('note-close').onclick=$('note-add').onclick=async event=>{
     if(getReader()?.sharedNotes){
@@ -156,8 +183,6 @@ export function createReaderNotes({getReader,container,shell,toast}) {
     const readOnly=$('note-text').readOnly;$('note-text').readOnly=true;
     $('note-delete').disabled=true;$('note-menu').open=false;$('note-feedback').textContent='Deleting…';
     try{
-      // Blur can already have started an autosave. Delete its accepted version.
-      await controller.flush();
       const result=await reader.remove(id);
       if(!result){const error=controller.errors.get(id)||new Error('The note could not be deleted.');controller.discard(id);throw error;}
       if(active===value){close();$('document-scroll').focus({preventScroll:true});}
@@ -185,8 +210,8 @@ export function createReaderNotes({getReader,container,shell,toast}) {
   window.addEventListener('resize',position);new ResizeObserver(position).observe($('document-scroll'));
   return {render,select,compose,position,showSelection,canCompose:commitPending,commitPending,
     handleKey(event){if(event.key==='Escape'&&active){event.preventDefault();if(!deleting)close();}},
-    get dirty(){return textChanged();},
-    reset(){close();showSelection(null);query='';scope='all';sort='page';container.replaceChildren();},
+    get dirty(){return !!active&&!!(needsSave()||composing||submitting||deleting||active.error);},
+    reset(){close();showSelection(null);query='';scope='all';type='all';sort='page';expandedPages.clear();container.replaceChildren();},
     leave,
   };
 }

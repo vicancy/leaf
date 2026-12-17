@@ -55,16 +55,23 @@ internal static class NtfsFeatureTests
 
         using(var catalog=new Catalog(Path.Combine(area,"library.db")))
         {
-            var a=new IndexedPdf("C:\\Books\\不存在的中文.pdf","stable-id",0);
-            var b=new IndexedPdf("C:\\Books-other\\outside.pdf","other-id",0);
-            catalog.ApplyNtfsIndex("C:\\",[a,b],["C:\\Books"],[]);
-            var book=catalog.Search(new()).Books.Single();
-            Check(book.Path==a.Path&&book.SizeLabel=="—","Metadata results import without opening files, and scopes respect folder boundaries");
-            catalog.AddShelf("周末");catalog.Metadata(book.Id,["中文"],["周末"],"reading",true);catalog.Progress(book.Id,8,100,true);
-            var renamed=a with{Path="C:\\Books\\New\\renamed.pdf"};catalog.ApplyNtfsIndex("C:\\",[renamed],["C:\\"],[]);
-            Check(catalog.Get(book.Id).Path==renamed.Path&&catalog.Get(book.Id).Page==8&&catalog.Get(book.Id).Tags.SequenceEqual(["中文"]),"MFT identity preserves reading progress and tags across file and directory moves");
-            catalog.ApplyNtfsIndex("C:\\",[],["C:\\"],[]);
-            Check(catalog.Get(book.Id).Missing&&catalog.Get(book.Id).Shelves.SequenceEqual(["周末"]),"USN deletion marks books missing without erasing virtual organization");
+            string folder=Path.Combine(area,"Books");
+            Directory.CreateDirectory(folder);
+            string path=Path.Combine(folder,"中文.pdf");
+            File.Copy(Path.Combine(SharedLibraryFixtures.Repository,"native","Leaf.Tests","Fixtures","long-document.pdf"),path);
+            string volume=Path.GetPathRoot(area)!;
+            var a=new IndexedPdf(path,"stable-id",0);
+            var b=new IndexedPdf(Path.Combine(area,"outside.pdf"),"other-id",0);
+            File.Copy(path,b.Path);
+            catalog.ApplyNtfsIndex(volume,[a,b],[folder],[]);
+            var book=catalog.Get(catalog.WebSearch(new()).Books.Single().Id);
+            Check(book.Path==a.Path,"Index scopes respect folder boundaries");
+            catalog.SetMetadata(book.Id,["中文"],["周末"],"reading",true);catalog.SetPage(book.Id,8);
+            var renamed=a with{Path=Path.Combine(folder,"renamed.pdf")};File.Move(path,renamed.Path);
+            catalog.ApplyNtfsIndex(volume,[renamed],[folder],[]);
+            Check(catalog.Get(book.Id).Path==renamed.Path&&catalog.Get(book.Id).Page==8&&catalog.Get(book.Id).Tags.SequenceEqual(["中文"]),"File identity preserves reading progress and tags across moves");
+            File.Delete(renamed.Path);catalog.ApplyNtfsIndex(volume,[],[folder],[]);
+            Check(catalog.Get(book.Id).Missing&&catalog.Get(book.Id).Shelves.SequenceEqual(["周末"]),"Deletion marks books missing without erasing organization");
             using var index=new IndexService(catalog,"C:\\Books");IndexProgress? status=null;index.Progress+=p=>status=p;
             await index.ScanAsync();
             Check(!index.Connected&&!index.Running&&status?.Error?.Contains("permission")==true,"Without permission the app stops at cached data and reports the requirement");

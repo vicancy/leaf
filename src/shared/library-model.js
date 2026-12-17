@@ -44,7 +44,7 @@ export function createShelf(shelves, name, id) {
 export function readLibrary(storage, key, fallback) {
   try {
     const value = JSON.parse(storage.getItem(key));
-    if ([1,2].includes(value?.version) && Array.isArray(value.books) && Array.isArray(value.shelves)
+    if (value?.version===2 && Array.isArray(value.books) && Array.isArray(value.shelves)
       && value.books.every(book => typeof book.id === 'string' && typeof book.title === 'string' && Array.isArray(book.tags) && Array.isArray(book.shelves))) return value;
   } catch { /* A missing/corrupt preview must still open to a usable library. */ }
   return structuredClone(fallback);

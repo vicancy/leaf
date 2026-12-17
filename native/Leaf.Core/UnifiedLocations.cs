@@ -31,7 +31,7 @@ public sealed partial class Catalog
             {
                 using var tx=_db.BeginTransaction();string? location=null,document=null,previousIdentity=null;
                 using(var q=Command("SELECT id,document_id,volume_key||':'||file_key FROM document_locations WHERE path_key=$key AND retired_at IS NULL",("$key",key)))using(var r=q.ExecuteReader())if(r.Read()){location=r.GetString(0);document=r.GetString(1);previousIdentity=r.IsDBNull(2)?null:r.GetString(2);}
-                if(NotesEnabled&&location is not null&&Scalar("SELECT accepted_sha256 FROM shared_copy_locations WHERE location_id=$id",("$id",location)) is string accepted)
+                if(location is not null&&Scalar("SELECT accepted_sha256 FROM shared_copy_locations WHERE location_id=$id",("$id",location)) is string accepted)
                 {
                     // A linked backup may later become another edition. Verify direct
                     // opens as well as index changes before routing it to shared notes.
@@ -66,21 +66,9 @@ public sealed partial class Catalog
             }
         }
     }
-    void RelinkUnified(string document,string path)
-    {
-        var file=new FileInfo(path);if(!file.Exists||!file.Extension.Equals(".pdf",StringComparison.OrdinalIgnoreCase))throw new ProtocolException(ErrorCode.InvalidRequest,"Choose a local PDF.");
-        string key=LocationPathKey(file.FullName);lock(_gate)
-        {
-            RequireDocument(document);if(Scalar("SELECT document_id FROM document_locations WHERE path_key=$key AND retired_at IS NULL",("$key",key)) is string owner&&owner!=document)throw new ProtocolException(ErrorCode.Conflict,"This path already belongs to another document.");
-            using var tx=_db.BeginTransaction();string location=NewId();var identity=FileIdentity(file.FullName)?.Split(':');
-            Execute("UPDATE document_locations SET retired_at=$now,availability='missing',version=version+1 WHERE document_id=$doc AND retired_at IS NULL",("$now",Now),("$doc",document));
-            Execute("INSERT INTO document_locations(id,document_id,kind,local_path,path_key,file_name,folder,volume_key,file_key,observed_size,observed_mtime,availability) VALUES($id,$doc,'local_file',$path,$key,$name,$folder,$volume,$file,$size,$modified,'available')",("$id",location),("$doc",document),("$path",file.FullName),("$key",key),("$name",file.Name),("$folder",file.DirectoryName),("$volume",identity?.FirstOrDefault()),("$file",identity is {Length:>1}?identity[1]:null),("$size",file.Length),("$modified",file.LastWriteTimeUtc.Ticks));
-            Execute("UPDATE documents SET preferred_location_id=$loc,metadata_version=metadata_version+1 WHERE id=$doc",("$loc",location),("$doc",document));tx.Commit();
-        }
-    }
-    void RecycleUnified(string document,string path)
+    public void MarkRecycled(string document,string path)
     {lock(_gate){Execute("UPDATE documents SET deleted_at=$now,metadata_version=metadata_version+1 WHERE id=$doc AND preferred_location_id IN(SELECT id FROM document_locations WHERE local_path=$path)",("$now",Now),("$doc",document),("$path",path));Execute("UPDATE document_locations SET availability='missing',version=version+1 WHERE document_id=$doc AND local_path=$path",("$doc",document),("$path",path));}}
-    void RefreshUnified(IEnumerable<string> roots,CancellationToken cancellation,IReadOnlySet<string>? seen)
+    void RefreshKnown(IEnumerable<string> roots,CancellationToken cancellation,IReadOnlySet<string>? seen)
     {
         List<(string Id,string Path)> files=[];lock(_gate){using var q=Command("SELECT id,local_path FROM document_locations WHERE retired_at IS NULL AND kind='local_file'");using var r=q.ExecuteReader();while(r.Read())if(roots.Any(root=>Within(r.GetString(1),root)))files.Add((r.GetString(0),r.GetString(1)));}
         foreach(var f in files){if(cancellation.IsCancellationRequested)return;if(seen?.Contains(f.Path)==true)continue;bool missing=!File.Exists(f.Path);lock(_gate)Execute("UPDATE document_locations SET availability=$state WHERE id=$id AND availability<>$state",("$id",f.Id),("$state",missing?"missing":"available"));}

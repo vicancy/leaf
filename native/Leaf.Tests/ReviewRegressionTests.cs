@@ -10,17 +10,8 @@ internal static class ReviewRegressionTests
     {
         var fixture=new SharedLibraryFixtures("review-038");fixture.Create();int checks=0;
         void Check(bool ok,string label){if(!ok)throw new Exception("FAIL: "+label);checks++;Console.WriteLine("PASS: "+label);}
-        await using(var host=new LegacyLibraryHost(new(fixture.Root,fixture.PdfRoot,null),_=>{})){}
-        using(var legacy=new Catalog(fixture.CurrentDatabase))
-        {
-            var before=legacy.WebGet("legacy-reading");legacy.WebCommit(new(legacy.WebSearch(new()).Revision,[new(before.Id,before.Tags,before.Shelves,!before.Favorite,before.Finished)]));
-            Check(legacy.WebGet("legacy-reading").CoverVersion==before.CoverVersion,"Legacy metadata edits preserve the PDF cover identity");
-        }
-        BookmarkMigration.Prepare(fixture.Root);BookmarkMigration.Activate(fixture.Root);
-        LibraryMigration.Prepare(fixture.Root);LibraryMigration.Activate(fixture.Root);
-        NotesMigration.Prepare(fixture.Root);NotesMigration.Activate(fixture.Root);
-        using var catalog=new Catalog(Path.Combine(fixture.Root,NotesMigration.StoreName),true);
-        const string document="legacy-reading";var source=catalog.CaptureRevision(document);catalog.EnsureAnnotations(source);
+        using var catalog=new Catalog(Path.Combine(fixture.Root,LibraryStore.StoreName));
+        const string document="reading";var source=catalog.CaptureRevision(document);catalog.EnsureAnnotations(source);
         var client=catalog.OpenSharedClient("app");
         var db=(SqliteConnection)typeof(Catalog).GetField("_db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(catalog)!;
         using(var insert=db.CreateCommand())

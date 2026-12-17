@@ -23,7 +23,7 @@ internal static class ReviewFixTests
             Check(hello.GetProperty("profiles").EnumerateArray().Any(p=>p.GetString()==bound.Profile),"Production extension hello negotiates with the current daemon");
         }
         string path=Path.Combine(fixture.PdfRoot,"reading.pdf");File.Copy(Path.Combine(SharedLibraryFixtures.Repository,"native","Leaf.Tests","Fixtures","reading.pdf"),path);
-        await using var host=new LegacyLibraryHost(new(fixture.Root,fixture.PdfRoot,null),_=>{});
+        await using var host=new LibraryHost(new(fixture.Root,fixture.PdfRoot,null),_=>{});
         var catalog=host.Catalog;catalog.Discover([new(path)]);string document=catalog.FindPath(path)!.Id;
         var source=catalog.CaptureRevision(document);catalog.EnsureAnnotations(source);var client=catalog.OpenSharedClient("App");
         JsonElement Command(string method,object args)
@@ -68,12 +68,12 @@ internal static class ReviewFixTests
         File.Move(recycled,path);
         catalog.ApplyNtfsIndex(Path.GetPathRoot(path)!,[new(path,Catalog.FileIdentity(path)!,0)],[fixture.PdfRoot],[]);
         Check(catalog.FindPath(path) is null,"Background indexing does not resurrect a recycled record");
-        var opened=Json((await new LegacyOperations(host,Environment.ProcessPath!).Handle("file.open",Json(new{path})))!);
+        var opened=Json((await new DesktopOperations(host,Environment.ProcessPath!).Handle("file.open",Json(new{path})))!);
         Check(opened.GetProperty("id").GetString()==document&&catalog.Get(document).Page==2&&catalog.Annotations(document).Any(n=>n.Id==pending.Id),"Explicitly opening a restored file preserves its identity, position and Notes");
 
         for(int i=0;i<501;i++)CheckClient(catalog.OpenSharedClient("App",client.Token));
         void CheckClient(SharedClient current){if(current.ClientId!=client.ClientId)throw new Exception("Persistent client identity changed.");}
-        string store=Path.Combine(fixture.Root,NotesMigration.StoreName);
+        string store=Path.Combine(fixture.Root,LibraryStore.StoreName);
         using(var db=SharedLibraryFixtures.Open(store))
         {
             long Count(){using var q=db.CreateCommand();q.CommandText="SELECT count(*) FROM shared_clients";return (long)q.ExecuteScalar()!;}

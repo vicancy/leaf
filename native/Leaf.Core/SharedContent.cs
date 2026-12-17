@@ -9,12 +9,6 @@ public sealed record CapturedRevision(RevisionRef Revision,byte[] Bytes,long Sou
 public sealed partial class Catalog
 {
     readonly object _revisionGate=new();
-    public CapturedRevision SaveLegacyRevision(string document,string parent,Func<Task> save)
-    {
-        // Keep discovery from treating Leaf's own atomic replacement as a new
-        // document while the legacy writer publishes its verified revision.
-        lock(_revisionGate){VerifyLegacySaveSource(document,parent);save().GetAwaiter().GetResult();return CaptureRevision(document,parent);}
-    }
     public string ContentDirectory=>Path.Combine(DataDirectory,"shared-content");
     public string ContentPath(RevisionRef revision)=>Path.Combine(ContentDirectory,revision.Sha256+".pdf");
     public CapturedRevision FixedHead(string document)
@@ -23,11 +17,6 @@ public sealed partial class Catalog
         using var source=File.OpenRead(ContentPath(head));if(source.Length!=head.ByteLength||source.Length>DaemonWire.ContentBytes)throw new InvalidDataException("The stored PDF snapshot has the wrong size.");byte[] bytes=new byte[(int)source.Length];source.ReadExactly(bytes);if(Convert.ToHexString(SHA256.HashData(bytes))!=head.Sha256)throw new InvalidDataException("The stored PDF snapshot failed verification.");
         string path=Get(document).Path;return new(head,bytes,File.Exists(path)?File.GetLastWriteTimeUtc(path).Ticks:0);
     }
-    public void VerifyLegacySaveSource(string document,string revision)
-    {
-        string hash;lock(_gate)hash=Scalar("SELECT sha256 FROM document_revisions WHERE document_id=$doc AND id=$rev",("$doc",document),("$rev",revision)) is { } stored?stored is byte[] bytes?Convert.ToHexString(bytes):(string)stored:throw new ProtocolException(ErrorCode.SourceChanged,"The saved source revision is unavailable.");
-        using var source=File.OpenRead(Get(document).Path);if(Convert.ToHexString(SHA256.HashData(source))!=hash)throw new ProtocolException(ErrorCode.SourceChanged,"The PDF changed after it was opened. Reopen it before saving annotations.");
-    }
     public RevisionRef? HeadRevision(string document)
     {
         lock(_gate)
@@ -35,51 +24,39 @@ public sealed partial class Catalog
             using var c=Command("SELECT r.document_id,r.id,r.sha256,r.byte_length,r.page_count,r.anchor_epoch_revision_id FROM document_revisions r JOIN document_heads h ON h.revision_id=r.id WHERE h.document_id=$doc",("$doc",document));using var r=c.ExecuteReader();return r.Read()?RevisionRow(r):null;
         }
     }
-    static RevisionRef RevisionRow(Microsoft.Data.Sqlite.SqliteDataReader r)=>new(r.GetString(0),r.GetString(1),r.GetValue(2) is byte[] hash?Convert.ToHexString(hash):r.GetString(2),r.GetInt64(3),r.GetInt32(4),r.GetString(5));
+    static RevisionRef RevisionRow(Microsoft.Data.Sqlite.SqliteDataReader r)=>new(r.GetString(0),r.GetString(1),Convert.ToHexString((byte[])r.GetValue(2)),r.GetInt64(3),r.GetInt32(4),r.GetString(5));
     public List<RevisionRef> CurrentRevisions()
     {
         lock(_gate){var rows=new List<RevisionRef>();using var c=Command("SELECT r.document_id,r.id,r.sha256,r.byte_length,r.page_count,r.anchor_epoch_revision_id FROM document_revisions r JOIN document_heads h ON h.revision_id=r.id");using var r=c.ExecuteReader();while(r.Read())rows.Add(RevisionRow(r));return rows;}
     }
-    public CapturedRevision CaptureRevision(string document,string? compatibleParent=null,string? password=null)
+    public CapturedRevision CaptureRevision(string document,string? password=null)
     {
         lock(_revisionGate)
         {
             lock(_gate)RequireDocument(document);
             var book=Get(document);
-            if(NotesEnabled&&!File.Exists(book.Path))
+            if(!File.Exists(book.Path))
             {
                 lock(_gate)if(Scalar("SELECT location_id FROM shared_copy_locations c JOIN document_locations l ON l.id=c.location_id WHERE l.document_id=$id AND l.retired_at IS NULL LIMIT 1",("$id",document)) is not null)return FixedHead(document);
             }
             using var source=new FileStream(book.Path,FileMode.Open,FileAccess.Read,FileShare.Read);
             if(source.Length is <1 or >DaemonWire.ContentBytes)throw new ProtocolException(ErrorCode.ResourceLimit,"This PDF exceeds the shared reader's 192 MiB limit.");
             byte[] bytes=new byte[(int)source.Length];source.ReadExactly(bytes);long sourceVersion=File.GetLastWriteTimeUtc(book.Path).Ticks;string hash=Convert.ToHexString(SHA256.HashData(bytes));var head=HeadRevision(document);
-            if(Unified&&compatibleParent is null)
+            lock(_gate)
             {
-                lock(_gate)
-                {
-                    var identity=Scalar("SELECT volume_key||':'||file_key FROM document_locations WHERE id=(SELECT preferred_location_id FROM documents WHERE id=$doc) AND retired_at IS NULL",("$doc",document)) as string;
-                    if(book.Missing||identity is not null&&identity!=FileIdentity(book.Path))throw new ProtocolException(ErrorCode.SourceChanged,"This path now contains another file. Refresh the library or explicitly relink the document.");
-                }
+                var identity=Scalar("SELECT volume_key||':'||file_key FROM document_locations WHERE id=(SELECT preferred_location_id FROM documents WHERE id=$doc) AND retired_at IS NULL",("$doc",document)) as string;
+                if(book.Missing||identity is not null&&identity!=FileIdentity(book.Path))throw new ProtocolException(ErrorCode.SourceChanged,"This path now contains another file. Refresh the library or explicitly relink the document.");
             }
             if(head?.Sha256==hash){StoreBytes(head,bytes);return new(head,bytes,sourceVersion);}
-            using var pdf=new PdfDocument(bytes,book.Path,password);string id=NewId(),epoch=id;
-            // Only our known annotation writer may propose compatibility. Verify
-            // its saved page geometry, text and annotation-free rendering as well.
-            if(head is not null&&compatibleParent==head.RevisionId&&File.Exists(ContentPath(head)))
-            {
-                using var previous=new PdfDocument(ContentPath(head),password);
-                bool compatible=previous.PageCount==pdf.PageCount&&previous.PageSizes().SequenceEqual(pdf.PageSizes());
-                for(int page=1;compatible&&page<=pdf.PageCount;page++)
-                    compatible=previous.Text(page).SequenceEqual(pdf.Text(page))&&previous.Render(page,400,includeAnnotations:false).Pixels.AsSpan().SequenceEqual(pdf.Render(page,400,includeAnnotations:false).Pixels);
-                if(compatible)epoch=head.AnchorEpochRevisionId;
-            }
-            var revision=new RevisionRef(document,id,hash,bytes.Length,pdf.PageCount,epoch);StoreBytes(revision,bytes);
+            using var pdf=new PdfDocument(bytes,book.Path,password);
+            string id=NewId();
+            var revision=new RevisionRef(document,id,hash,bytes.Length,pdf.PageCount,id);StoreBytes(revision,bytes);
             lock(_gate)
             {
                 RequireDocument(document);using var tx=_db.BeginTransaction();
-                Execute(Unified?"INSERT INTO document_revisions VALUES($id,$doc,$hash,$size,$pages,$parent,$epoch,$cause,$now)":"INSERT INTO document_revisions VALUES($id,$doc,$hash,$size,$pages,$parent,$epoch,$now)",("$id",id),("$doc",document),("$hash",Unified?Convert.FromHexString(hash):hash),("$cause",epoch==id?"external":"leaf_annotations"),("$size",bytes.Length),("$pages",pdf.PageCount),("$parent",head?.RevisionId),("$epoch",epoch),("$now",Now));
-                Execute(Unified?"UPDATE documents SET current_revision_id=$id WHERE id=$doc":"INSERT INTO document_heads VALUES($doc,$id) ON CONFLICT(document_id) DO UPDATE SET revision_id=excluded.revision_id",("$doc",document),("$id",id));
-                if(Unified){var physical=FileIdentity(book.Path)?.Split(':');Execute("UPDATE document_locations SET observed_revision_id=$rev,observed_size=$size,observed_mtime=$modified,volume_key=$volume,file_key=$file,version=version+1 WHERE id=(SELECT preferred_location_id FROM documents WHERE id=$doc)",("$rev",id),("$size",bytes.Length),("$modified",sourceVersion),("$volume",physical?.FirstOrDefault()),("$file",physical is {Length:>1}?physical[1]:null),("$doc",document));}
+                Execute("INSERT INTO document_revisions VALUES($id,$doc,$hash,$size,$pages,$parent,$epoch,$cause,$now)",("$id",id),("$doc",document),("$hash",Convert.FromHexString(hash)),("$cause",head is null?"import":"external"),("$size",bytes.Length),("$pages",pdf.PageCount),("$parent",head?.RevisionId),("$epoch",id),("$now",Now));
+                Execute("UPDATE documents SET current_revision_id=$id WHERE id=$doc",("$doc",document),("$id",id));
+                var physical=FileIdentity(book.Path)?.Split(':');Execute("UPDATE document_locations SET observed_revision_id=$rev,observed_size=$size,observed_mtime=$modified,volume_key=$volume,file_key=$file,version=version+1 WHERE id=(SELECT preferred_location_id FROM documents WHERE id=$doc)",("$rev",id),("$size",bytes.Length),("$modified",sourceVersion),("$volume",physical?.FirstOrDefault()),("$file",physical is {Length:>1}?physical[1]:null),("$doc",document));
                 Execute("INSERT INTO change_log(document_id,entity_id,kind,version,created_at) VALUES($doc,$id,'document.revision',1,$now)",("$doc",document),("$id",id),("$now",Now));tx.Commit();
             }
             return new(revision,bytes,sourceVersion);
@@ -99,7 +76,7 @@ public sealed partial class Catalog
         {
             if(!Directory.Exists(ContentDirectory))return;
             var keep=CurrentRevisions().Select(r=>r.Sha256).Concat(activeHashes).ToHashSet(StringComparer.Ordinal);
-            lock(_gate)if(NotesEnabled&&Scalar("SELECT name FROM sqlite_master WHERE name='pdf_save_jobs'") is not null)
+            lock(_gate)
             {
                 foreach(string hash in Strings("SELECT hex(r.sha256) FROM document_revisions r WHERE r.id IN(SELECT base_revision_id FROM pdf_save_jobs WHERE state IN('prepared','staged','replaced','recovery_required') UNION SELECT base_revision_id FROM pdf_writeback_state WHERE requested_generation>completed_generation)"))keep.Add(hash);
             }
@@ -115,7 +92,6 @@ public sealed class SharedContent(Catalog catalog):IDisposable
     public void Collect(){lock(_gate)catalog.CollectContent(_sessions.Values.Select(s=>s.Revision.Sha256));}
     public async Task<object> Export(SharedClient client,string document,CancellationToken cancellation)
     {
-        if(!catalog.NotesEnabled)throw new ProtocolException(ErrorCode.UpgradeRequired,"Enable shared Notes before exporting.");
         if(Interlocked.Increment(ref _queued)>8){Interlocked.Decrement(ref _queued);throw new ProtocolException(ErrorCode.ResourceLimit,"Too many PDF operations are queued.");}
         bool acquired=false;
         try
@@ -141,8 +117,9 @@ public sealed class SharedContent(Catalog catalog):IDisposable
                 Sweep();string identity=client.ClientId.Split(':')[0];if(_sessions.Count>=8||_sessions.Values.Count(s=>s.Client.Split(':')[0]==identity)>=2)throw new ProtocolException(ErrorCode.ResourceLimit,"Close an existing reader before opening another document.");
             }
             var captured=await Task.Run(()=>writesPaused?catalog.FixedHead(document):catalog.CaptureRevision(document,password:password),cancellation);cancellation.ThrowIfCancellationRequested();
-            string? notesReadOnlyReason=null;
-            if(catalog.NotesEnabled){var view=await Task.Run(()=>catalog.NotesReadingView(captured),cancellation);captured=view.Source;notesReadOnlyReason=view.ReadOnlyReason;}
+            var view=await Task.Run(()=>catalog.NotesReadingView(captured),cancellation);
+            captured=view.Source;
+            var notesReadOnlyReason=view.ReadOnlyReason;
             lock(_gate){string token=Guid.NewGuid().ToString("N");_sessions[token]=new(client.ClientId,captured.Revision);return new{sessionId=token,revision=captured.Revision,notesReadOnlyReason};}
         }
         finally{Interlocked.Decrement(ref _queued);if(acquired)_open.Release();}

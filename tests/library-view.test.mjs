@@ -4,9 +4,9 @@ import { readViewPreferences, saveViewPreferences, clearLibraryFilters, emptyLib
 
 test('library presentation and closed folders survive reloading without saving document state', () => {
   const entries=new Map(), storage={getItem:key=>entries.get(key),setItem:(key,value)=>entries.set(key,value)};
-  const state={layout:'grid',sort:'title',collapsed:true,closedFolders:['Documents','中文书架'],expandedFolders:['C:/Books/中文'],libraryWidth:320,readerWidth:360,notesWidth:400,toolbarLayout:'vertical',toolbarVisible:false,book:{source:'private.pdf'},query:'temporary search'};
+  const state={layout:'grid',sort:'title',collapsed:true,closedFolders:['Documents','中文书架'],expandedFolders:['C:/Books/中文'],libraryWidth:320,readerWidth:360,notesWidth:400,toolbarLayout:'vertical',toolbarVisible:false,hideWhitespace:true,book:{source:'private.pdf'},query:'temporary search'};
   saveViewPreferences(storage,state);
-  assert.deepEqual(readViewPreferences(storage),{layout:'grid',sort:'title',collapsed:true,closedFolders:['Documents','中文书架'],expandedFolders:['C:/Books/中文'],libraryWidth:320,readerWidth:360,notesWidth:400,toolbarLayout:'vertical',toolbarVisible:false});
+  assert.deepEqual(readViewPreferences(storage),{layout:'grid',sort:'title',collapsed:true,closedFolders:['Documents','中文书架'],expandedFolders:['C:/Books/中文'],libraryWidth:320,readerWidth:360,notesWidth:400,toolbarLayout:'vertical',toolbarVisible:false,hideWhitespace:true});
   assert.ok(![...entries.values()][0].includes('private.pdf'));
   assert.ok(![...entries.values()][0].includes('temporary search'));
 });
@@ -15,7 +15,7 @@ test('narrow screens start with the sidebar closed; saved choices and corrupt st
   assert.equal(readViewPreferences({getItem:()=>null},true).collapsed,true);
   assert.equal(readViewPreferences({getItem:()=>'{broken'},false).collapsed,false);
   const restored=readViewPreferences({getItem:()=>JSON.stringify({collapsed:false,layout:'invalid',sort:'bad',closedFolders:['Books',23,'Books']})},true);
-  assert.deepEqual(restored,{layout:'list',sort:'recent',collapsed:false,closedFolders:['Books'],expandedFolders:[],libraryWidth:248,readerWidth:300,notesWidth:320,toolbarLayout:'horizontal',toolbarVisible:true});
+  assert.deepEqual(restored,{layout:'list',sort:'recent',collapsed:false,closedFolders:['Books'],expandedFolders:[],libraryWidth:248,readerWidth:300,notesWidth:320,toolbarLayout:'horizontal',toolbarVisible:true,hideWhitespace:false});
 });
 
 test('clearing search and status preserves the current folder, shelf and sort', () => {

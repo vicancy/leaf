@@ -58,7 +58,7 @@ internal static class DuplicateFolderPreferencesTests
             var outcome=await LibraryCleanup.RecycleDuplicatesAsync(catalog,[plan1,plan2],Recycle);
             Check(outcome.Recycled.Count==2&&outcome.Failed.Count==1&&File.Exists(plan1.Keep.Book.Path)&&plan1.Selected.All(f=>!File.Exists(f.Book.Path)),"A batch recycles only the approved extra copies and retains the first group's keeper");
             Check(g2.Files.All(f=>File.Exists(f.Book.Path))&&File.Exists(unique),"A changed keeper leaves its whole group untouched without affecting unrelated books");
-            Check(catalog.Search(new()).Books.All(b=>!plan1.Selected.Any(f=>f.Book.Id==b.Id)),"Batch recycling updates the actual library records");
+            Check(catalog.WebSearch(new()).Books.All(b=>!plan1.Selected.Any(f=>f.Book.Id==b.Id)),"Batch recycling updates the actual library records");
             preferences.Set(Group(subset),folderA);preferences.Set(Group(extra),folderA);
             var plan3=preferences.Plan(Group(subset))!;var plan4=preferences.Plan(Group(extra))!;
             using(var cancellation=new CancellationTokenSource())

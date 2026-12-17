@@ -3,16 +3,10 @@ export const tagKey = catalogNameKey;
 const palette=['#e9e1ce','#e5dde9','#dfe5ec','#eddfda','#e7e5db'];
 export const validTagColor = color => /^#[\da-f]{6}$/i.test(color);
 
-export function ensureTagCatalog(library, makeId = name => 'legacy-tag:'+encodeURIComponent(tagKey(name))) {
-  const tags=(library.tags || []).filter(tag => tag?.id && tagKey(tag.name)).map(tag => ({...tag,color:validTagColor(tag.color)?tag.color:palette[0]}));
-  if(library.version===2)return {...library,tags};
-  // v1 browser/preview storage used tag names. Convert at this boundary only.
-  const books=library.books.map(book=>({...book,tags:book.tags.map(name=>{
-    let tag=tags.find(tag=>tagKey(tag.name)===tagKey(name));
-    if(!tag){tag={id:makeId(name),name:name.trim(),color:palette[tags.length%palette.length]};tags.push(tag);}
-    return tag.id;
-  })}));
-  return {...library,version:2,tags,books};
+export function ensureTagCatalog(library) {
+  const tags=(library.tags||[]).filter(tag=>tag?.id&&tagKey(tag.name))
+    .map(tag=>({...tag,color:validTagColor(tag.color)?tag.color:palette[0]}));
+  return {...library,tags};
 }
 
 function replaceBook(library,id,change) {

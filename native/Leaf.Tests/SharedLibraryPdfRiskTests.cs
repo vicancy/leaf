@@ -15,14 +15,17 @@ internal static class SharedLibraryPdfRiskTests
         var sourceBytes=File.ReadAllBytes(source);var points=new List<object>();
         using(var pdf=new PdfDocument(source))
         {
-            var marks=Enumerable.Range(1,4).Select(page=>new Mark("geometry-"+page,page,9,"#edc74c",2,[new(.2,.3,.25,.08)],[],"几何回读",Region:true)).ToList();
-            File.WriteAllBytes(export,pdf.Export(marks,[]));
+            var pages=pdf.PageManifest();
+            var marks=pages.Select(p=>new AnnotationWrite("geometry-"+(p.PageIndex+1),p.PageIndex,"region",new(Quad:[p.ToPdf(.2,.3),p.ToPdf(.45,.3),p.ToPdf(.2,.38),p.ToPdf(.45,.38)]),"几何回读","","#edc74c")).ToList();
+            File.WriteAllBytes(export,pdf.ExportCanonical(marks,[]));
             using var reopened=new PdfDocument(export);
-            for(int page=1;page<=4;page++)
+            var annotations=reopened.ReadCanonicalAnnotations();
+            foreach(var page in pages)
             {
-                var note=reopened.ReadNotes(page).Single(n=>n.Kind==9);
-                var size=reopened.PageSizes()[page-1];
-                Check(note.Text=="几何回读"&&Math.Abs(note.Box.X-(.2-2/size.Width))<.00003&&Math.Abs(note.Box.Y-(.3-2/size.Height))<.00003,"Annotation rectangle includes the existing two-unit padding at rotation "+((page-1)*90));
+                var note=annotations.Single(n=>n.PageIndex==page.PageIndex&&n.Kind=="region");
+                var point=note.Geometry!.Quad![0];
+                var normalized=page.ToNormalized(point[0],point[1]);
+                Check(note.Comment=="几何回读"&&Math.Abs(normalized[0]-.2)<.00003&&Math.Abs(normalized[1]-.3)<.00003,"PDF annotation coordinates survive rotation "+page.Rotate);
             }
         }
         // Use the same global gate as all production PDFium calls.
@@ -64,7 +67,6 @@ internal static class SharedLibraryPdfRiskTests
             int offset=System.Text.Encoding.ASCII.GetString(external).IndexOf("Unknown stamp",StringComparison.Ordinal);external[offset]=(byte)'X';
             File.WriteAllBytes(target,external);File.SetLastWriteTimeUtc(target,time);
             Check(new FileInfo(target).Length==pdf.FileSize&&File.GetLastWriteTimeUtc(target).Ticks==pdf.FileVersion&&!SHA256.HashData(external).SequenceEqual(SHA256.HashData(sourceBytes)),"Same size and timestamp can hide a genuine external content change");
-            // Deliberately do not call the legacy save against this changed file.
         }
         using(var encrypted=new PdfDocument(Path.Combine(fixture.PdfRoot,"encrypted.pdf"),"leaf-test"))
             Check(encrypted.ReadOnly,"Encrypted input stays read-only under current PDF policy");

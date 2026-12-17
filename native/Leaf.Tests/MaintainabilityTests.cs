@@ -10,16 +10,15 @@ internal static class MaintainabilityTests
         var fixture=new SharedLibraryFixtures("maintainability");int checks=0;
         void Check(bool ok,string label){if(!ok)throw new Exception("FAIL: "+label);checks++;Console.WriteLine("PASS: "+label);}
         using var contract=JsonDocument.Parse(File.ReadAllText(Path.Combine(SharedLibraryFixtures.Repository,"tests","fixtures","library-search.json")));
-        using(var legacy=new Catalog(Path.Combine(fixture.Root,"legacy","library.db")))VerifySearch(legacy);
-        await using var host=new LegacyLibraryHost(new(Path.Combine(fixture.Root,"shared"),null,null),_=>{});
+        await using var host=new LibraryHost(new(Path.Combine(fixture.Root,"shared"),null,null),_=>{});
         var catalog=host.Catalog;VerifySearch(catalog);
         var client=catalog.OpenSharedClient("app");var document=catalog.WebSearch(new()).Books.First().Id;
         JsonElement Command(string method,object payload,string? operation=null)=>Send(catalog,client,method,payload,operation);
         var db=(SqliteConnection)typeof(Catalog).GetField("_db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(catalog)!;
         void Sql(string sql){using var q=db.CreateCommand();q.CommandText=sql;q.ExecuteNonQuery();}
         long Cursor(){using var q=db.CreateCommand();q.CommandText="SELECT COALESCE(MAX(sequence),0) FROM change_log";return Convert.ToInt64(q.ExecuteScalar());}
-        MethodAccess.Require(FeatureProfile.Library,new("browser",ClientKind.Extension,false),"library.edit");
-        Check(MethodAccess.IsShared(FeatureProfile.Library,"library.edit"),"Compound edits use the shared metadata access rules");
+        MethodAccess.Require(FeatureProfile.NotesExport,new("browser",ClientKind.Extension,false),"library.edit");
+        Check(MethodAccess.IsShared("library.edit"),"Compound edits use the shared metadata access rules");
         foreach(string kind in new[]{"tag","shelf"})
         {
             string id="created-"+kind,relation=kind=="tag"?"document_tags":"document_shelves";
@@ -47,7 +46,7 @@ internal static class MaintainabilityTests
 
         void VerifySearch(Catalog store)
         {
-            var writer=store.Unified?store.OpenSharedClient("app"):null;
+            var writer=store.OpenSharedClient("app");
             string folder=Path.Combine(store.DataDirectory,"pdfs");Directory.CreateDirectory(folder);
             foreach(var item in contract.RootElement.GetProperty("documents").EnumerateArray())
             {
@@ -55,45 +54,37 @@ internal static class MaintainabilityTests
                 File.Copy(Path.Combine(SharedLibraryFixtures.Repository,"native","Leaf.Tests","Fixtures","reading.pdf"),path);
                 store.Discover([new FileInfo(path)]);string id=store.FindPath(path)!.Id;
                 var tags=item.GetProperty("tags").EnumerateArray().Select(t=>t.GetString()!).ToList();
-                if(writer is null)store.Metadata(id,tags,[],"unread",false);
-                else foreach(string tag in tags)
+                foreach(string tag in tags)
                 {
                     var created=Send(store,writer,"tag.create",new{name=tag,color="#123456"});
                     Send(store,writer,"membership.add",new{documentId=id,kind="tag",targetId=created.GetProperty("value").GetProperty("id").GetString()});
                 }
             }
-            store.InitializeWebCatalog();
             foreach(var item in contract.RootElement.GetProperty("cases").EnumerateArray())
             {
                 string query=item.GetProperty("query").GetString()!;
                 var expected=item.GetProperty("expected").EnumerateArray().Select(x=>x.GetString()!).Order();
-                Check(store.WebSearch(new(Query:query)).Books.Select(b=>b.Filename).Order().SequenceEqual(expected),(store.Unified?"Shared":"Legacy")+" search contract: "+JsonSerializer.Serialize(query));
+                Check(store.WebSearch(new(Query:query)).Books.Select(b=>b.Filename).Order().SequenceEqual(expected),("Shared")+" search contract: "+JsonSerializer.Serialize(query));
             }
-            string mode=store.Unified?"Shared":"Legacy";
+            string mode="Shared";
             using var names=JsonDocument.Parse(File.ReadAllText(Path.Combine(SharedLibraryFixtures.Repository,"tests","fixtures","library-names.json")));
             foreach(string kind in new[]{"tag","shelf"})
             foreach(var item in names.RootElement.EnumerateArray())
             {
                 string name=string.Concat(Enumerable.Repeat(item.GetProperty("character").GetString(),item.GetProperty("count").GetInt32())),id=Guid.NewGuid().ToString("N");
                 bool accepted;
-                if(writer is not null)accepted=Send(store,writer,kind+".create",new{id,name,color="#123456"}).GetProperty("ok").GetBoolean();
-                else
-                {
-                    var snapshot=store.WebSearch(new());
-                    try{store.WebCommit(new(snapshot.Revision,[],kind=="tag"?[..snapshot.Tags,new(id,name,"#123456")]:null,kind=="shelf"?[..snapshot.Shelves,new(id,name)]:null));accepted=true;}
-                    catch(ProtocolException){accepted=false;}
-                }
+                accepted=Send(store,writer,kind+".create",new{id,name,color="#123456"}).GetProperty("ok").GetBoolean();
                 var saved=store.WebSearch(new());bool present=kind=="tag"?saved.Tags.Any(tag=>tag.Id==id):saved.Shelves.Any(shelf=>shelf.Id==id);
                 Check(accepted==item.GetProperty("valid").GetBoolean()&&present==accepted,$"{mode} {kind} name contract: {item.GetProperty("count")} × {item.GetProperty("character")}");
             }
             // Distinct times deliberately disagree with alphabetical order.
             var books=store.WebSearch(new()).Books.OrderBy(b=>b.Title,StringComparer.Ordinal).ToArray();
-            using(var setup=SharedLibraryFixtures.Open(Path.Combine(store.DataDirectory,store.Unified?NotesMigration.StoreName:"library.db")))
+            using(var setup=SharedLibraryFixtures.Open(Path.Combine(store.DataDirectory,LibraryStore.StoreName)))
             {
                 for(int i=0;i<books.Length;i++)
                 {
                     using var update=setup.CreateCommand();
-                    update.CommandText=store.Unified?"UPDATE documents SET added_at=$added WHERE id=$id; UPDATE document_locations SET observed_mtime=$modified WHERE document_id=$id":"UPDATE books SET discovered=$added,modified=$modified WHERE id=$id";
+                    update.CommandText="UPDATE documents SET added_at=$added WHERE id=$id; UPDATE document_locations SET observed_mtime=$modified WHERE document_id=$id";
                     update.Parameters.AddWithValue("$id",books[i].Id);update.Parameters.AddWithValue("$added",100+i);update.Parameters.AddWithValue("$modified",100+books.Length-i);update.ExecuteNonQuery();
                 }
             }
@@ -101,11 +92,6 @@ internal static class MaintainabilityTests
             {
                 var expected=(sort=="added"?books.Reverse():books).Select(b=>b.Id);
                 Check(store.WebSearch(new(Scope:"new",Sort:sort)).Books.Select(b=>b.Id).SequenceEqual(expected),mode+" New scope respects "+sort+" sorting");
-            }
-            if(writer is null)
-            {
-                string name=string.Concat(Enumerable.Repeat("𠀀",60));store.Metadata(books[0].Id,[name],[],"unread",false);
-                Check(store.Get(books[0].Id).Tags.SequenceEqual(new[]{name}),"Legacy metadata writes retain supplementary Unicode tags");
             }
         }
     }

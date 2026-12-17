@@ -1,6 +1,5 @@
 namespace Leaf.Core;
 
-public sealed record WebMark(string Id,int Page,string Type,string Color="#e3b552",double Width=2,double[][][]? Quads=null,double[][]? Points=null,double[]? Point=null,string? Text=null,string? Comment=null,bool Region=false,int AnnotationIndex=-1);
 public sealed class WebPdfSession(Catalog catalog):IDisposable
 {
     readonly object _gate=new();PdfDocument? _document;string _token="",_bookId="";
@@ -13,24 +12,11 @@ public sealed class WebPdfSession(Catalog catalog):IDisposable
         lock(_gate)
         {
             _document?.Dispose();_document=candidate;_token=Guid.NewGuid().ToString("N");_bookId=id;
-            return new {session=_token,bookId=id,revisionId,fileVersion=candidate.FileVersion.ToString(),fileSize=candidate.FileSize,numPages=candidate.PageCount,readOnly=candidate.ReadOnly,readOnlyReason=candidate.ReadOnlyReason,notesReadOnlyReason,sizes=candidate.PageSizes().Select(size=>new {width=size.Width,height=size.Height}).ToArray(),pages,outline=candidate.Outline()};
+            return new {session=_token,bookId=id,revisionId,fileVersion=candidate.FileVersion.ToString(),fileSize=candidate.FileSize,numPages=candidate.PageCount,canPrint=candidate.CanPrint,readOnly=candidate.ReadOnly,readOnlyReason=candidate.ReadOnlyReason,notesReadOnlyReason,sizes=candidate.PageSizes().Select(size=>new {width=size.Width,height=size.Height}).ToArray(),pages,outline=candidate.Outline()};
         }
     }
     PdfDocument Current(string token)=>_document is not null&&token==_token?_document:throw new InvalidOperationException("This document has closed.");
     public List<Glyph> Text(string token,int page){lock(_gate)return Current(token).Text(page);}
-    public List<object> Notes(string token)
-    {
-        lock(_gate)
-        {
-            var document=Current(token);var notes=new List<object>();
-            for(int page=1;page<=document.PageCount;page++)foreach(var note in document.ReadNotes(page))
-                notes.Add(new {id=$"pdf-{page}-{note.Index}",page,annotationIndex=note.Index,
-                    type=note.Kind switch{1=>"Text",3=>"FreeText",4=>"Square",9=>"Highlight",10=>"Underline",15=>"Ink",_=>"other"},
-                    comment=note.Text,text=note.Excerpt,color=note.Color,region=note.Region,existing=true,
-                    point=new[]{note.Box.X,note.Box.Y}});
-            return notes;
-        }
-    }
     public byte[] Render(string token,int page,int width)
     {
         lock(_gate)
@@ -68,30 +54,6 @@ public sealed class WebPdfSession(Catalog catalog):IDisposable
         void Integer(int offset,int value)=>System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset,4),value);
         bytes[0]=(byte)'B';bytes[1]=(byte)'M';Integer(2,bytes.Length);Integer(10,54);Integer(14,40);Integer(18,image.Width);Integer(22,-image.Height);bytes[26]=1;bytes[28]=32;
         Integer(34,image.Pixels.Length);Integer(38,3780);Integer(42,3780);image.Pixels.CopyTo(bytes,54);return bytes;
-    }
-    public static List<Mark> Marks(List<WebMark> marks)
-    {
-        if(marks.Count>10000)throw new ArgumentException("Too many annotations.");
-        return marks.Where(mark=>mark.Type!="existing").Select(mark=>
-        {
-            var boxes=new List<Box>();var points=new List<(double X,double Y)>();
-            if(mark.Type is "highlight" or "underline")foreach(var quad in mark.Quads??[])
-            {if(quad.Length!=4||quad.Any(p=>p.Length!=2))throw new ArgumentException("Invalid highlight coordinates.");double left=quad.Min(p=>p[0]),top=quad.Min(p=>p[1]);boxes.Add(new(left,top,quad.Max(p=>p[0])-left,quad.Max(p=>p[1])-top));}
-            if(mark.Type=="ink")foreach(var point in mark.Points??[]){if(point.Length!=2)throw new ArgumentException("Invalid ink coordinates.");points.Add((point[0],point[1]));}
-            if(mark.Type=="note"&&mark.Point is {Length:2})boxes.Add(new(mark.Point[0],mark.Point[1],.025,.025));
-            int kind=mark.Type switch{"highlight"=>9,"underline"=>10,"ink"=>15,"note"=>1,_=>throw new ArgumentException("Unsupported annotation type.")};
-            return new Mark(mark.Id,mark.Page,kind,mark.Color,mark.Width,boxes,points,mark.Comment??mark.Text??"",mark.Text,mark.Region);
-        }).ToList();
-    }
-    static List<EditedNote> Edits(List<WebMark> marks)=>marks.Where(mark=>mark.Type=="existing").Select(mark=>new EditedNote(mark.Page,mark.AnnotationIndex,mark.Comment??"")).ToList();
-    public byte[] Export(string token,List<WebMark> marks){lock(_gate)return Current(token).Export(Marks(marks),[],Edits(marks));}
-    public async Task<bool> Save(string token,List<WebMark> marks,string? target=null)
-    {
-        PdfDocument document;lock(_gate)document=Current(token);
-        bool original=target is null||Path.GetFullPath(target).Equals(document.FilePath,StringComparison.OrdinalIgnoreCase);
-        await document.SaveAsync(target??document.FilePath,Marks(marks),[],original,Edits(marks));
-        if(original)catalog.SetSetting("webDraft:"+_bookId,"[]");
-        return original;
     }
     public async Task RecycleBook(string id,Action<string> recycle)
     {

@@ -13,7 +13,7 @@ public sealed record ContentTicket(string Pipe,int Length,string Sha256);
 public static class DaemonWire
 {
     public const int Schema=8,InlineBytes=Wire.ControlBytes-2048,ContentBytes=192*1024*1024,MaxRequests=16;
-    public const string Version="0.3.9";
+    public const string Version="0.3.10";
     public static void ValidateHello(AppHello hello,string directory,string? scanRoot,string libraryId,int schema,string profile)
     {
         if(!SamePath(hello.DataDirectory,directory)||hello.LibraryId is not null&&hello.LibraryId!=libraryId)

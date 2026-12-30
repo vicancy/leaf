@@ -14,8 +14,8 @@ const manifest=JSON.parse(await readFile(path.join(data,'library.manifest.json')
 const root=path.join(data,'native-'+channel+'-'+randomUUID()),extension=path.join(root,'extension');await mkdir(extension,{recursive:true});
 const hostName='com.leaf.reader.g1a_'+randomUUID().replaceAll('-','');
 const origin=`chrome-extension://${profile.id}/`;
-const hello={dataDirectory:data,libraryId:manifest.LibraryId,protocolMajor:1,schema:manifest.Schema,binaryVersion:'0.3.9',profile:manifest.Profile};
-await writeFile(path.join(extension,'manifest.json'),JSON.stringify({manifest_version:3,name:'Leaf desktop bridge verification',version:'0.3.9',key:profile.key,permissions:['nativeMessaging'],background:{service_worker:'worker.js'}}));
+const hello={dataDirectory:data,libraryId:manifest.LibraryId,protocolMajor:1,schema:manifest.Schema,binaryVersion:'0.3.10',profile:manifest.Profile};
+await writeFile(path.join(extension,'manifest.json'),JSON.stringify({manifest_version:3,name:'Leaf desktop bridge verification',version:'0.3.10',key:profile.key,permissions:['nativeMessaging'],background:{service_worker:'worker.js'}}));
 await writeFile(path.join(extension,'page.html'),'<!doctype html><title>Leaf isolated verification</title><script src="page.js"></script>');
 await writeFile(path.join(extension,'page.js'),'globalThis.verify=()=>chrome.runtime.sendMessage({run:true});');
 await writeFile(path.join(extension,'worker.js'),`

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildRedirectRules,sourceFromReaderUrl,validateSource,pdfFilename,nativeBypassRule,createAutoOpenController} from '../src/auto-open.js';
+import {acceptsPdfStream,buildRedirectRules,sourceFromReaderUrl,validateSource,pdfFilename,nativeBypassRule,createAutoOpenController} from '../src/auto-open.js';
 const viewer='chrome-extension://test-extension/index.html';
 
 test('redirected sources preserve signed query strings, Unicode filenames and page fragments',()=>{
@@ -11,6 +11,13 @@ test('redirected sources preserve signed query strings, Unicode filenames and pa
   ])assert.equal(sourceFromReaderUrl(`${viewer}?source=${original}`),original);
   assert.equal(sourceFromReaderUrl(viewer),null);
   assert.equal(pdfFilename('file:///C:/Books/%E6%96%99%E7%90%86%20%231%25.pdf'),'料理 #1%.pdf');
+});
+
+test('server filenames prefer UTF-8 and never supply a path',()=>{
+  const source='https://example.com/abc.pdf';
+  assert.equal(pdfFilename(source,`inline; filename="fallback.pdf"; filename*=UTF-8''%E6%8A%A5%E5%91%8A%201.pdf`),'报告 1.pdf');
+  assert.equal(pdfFilename(source,'inline; filename="../Math; Lab.pdf"'),'Math; Lab.pdf');
+  assert.equal(pdfFilename(source,"inline; filename*=UTF-8''%ZZ"),'abc.pdf');
 });
 
 test('unsupported schemes and credentials cannot be used as reader or fallback sources',()=>{
@@ -49,11 +56,39 @@ function browser(){
     storage:{local:{get:async defaults=>({...defaults,...state.settings}),set:async values=>Object.assign(state.settings,values)}},
     permissions:{contains:async({origins})=>origins[0].startsWith('file:')?state.file:state.web},
     extension:{isAllowedFileSchemeAccess:async()=>state.file},
-    declarativeNetRequest:{updateDynamicRules:async change=>{if(state.failRules)throw new Error('rule rejected');update('dynamic',change);},updateSessionRules:async change=>update('session',change)},
+    declarativeNetRequest:{updateDynamicRules:async change=>{if(state.failRules)throw new Error('rule rejected');update('dynamic',change);},updateSessionRules:async change=>update('session',change),getSessionRules:async({ruleIds})=>state.session.filter(r=>ruleIds.includes(r.id))},
     tabs:{create:async({url})=>{state.tabs.set(7,url);return {id:7};},update:async(id,{url})=>{if(state.failNavigate)throw new Error('navigation failed');assert.ok(state.session.some(r=>r.condition.tabIds.includes(id)));state.tabs.set(id,url);},remove:async id=>state.tabs.delete(id)},
   };
-  return {state,controller:createAutoOpenController(api)};
+  return {state,api,controller:createAutoOpenController(api)};
 }
+
+test('stream handlers replace PDF redirects, respect opt-in per source, and honor native tabs',async()=>{
+  const {state,api,controller}=browser();
+  api.mimeHandler={async setMimeHandlerOptions(type,options){state.enabled=options.enabled;}};
+  state.web=state.file=true;
+  const web={originalUrl:'https://example.com/one.pdf',tabId:7};
+  const local={originalUrl:'file:///C:/Books/one.pdf',tabId:7};
+  await controller.configure();assert.equal(state.enabled,false);
+  await controller.configure({autoOpenWeb:true});
+  assert.equal(state.enabled,true);assert.deepEqual(state.dynamic.map(r=>r.id),[3]);
+  assert.equal(await acceptsPdfStream(api,web),true);
+  assert.equal(await acceptsPdfStream(api,local),false);
+  assert.equal(await acceptsPdfStream(api,{...web,embedded:true}),false);
+  await controller.openNative(web.originalUrl);
+  assert.equal(await acceptsPdfStream(api,web),false);
+  assert.equal(await acceptsPdfStream(api,{...web,tabId:8}),true);
+  assert.equal(await acceptsPdfStream(api,{...web,originalUrl:'https://example.com/two.pdf'}),true);
+  await controller.configure({autoOpenWeb:false,autoOpenLocal:true});
+  assert.equal(state.enabled,true);assert.deepEqual(state.dynamic,[]);
+  assert.equal(await acceptsPdfStream(api,local),true);
+  assert.equal(await acceptsPdfStream(api,{...web,tabId:8}),false);
+  state.file=false;
+  assert.equal(await acceptsPdfStream(api,local),false);
+  await controller.configure();assert.equal(state.enabled,false);
+  state.failRules=true;
+  await assert.rejects(controller.configure({autoOpenWeb:true}),/rule rejected/);
+  assert.equal(state.enabled,false);
+});
 
 test('automatic opening stays opt-in, survives restart, and clears rules on disable or revocation',async()=>{
   const {state,controller}=browser();

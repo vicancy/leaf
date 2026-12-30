@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <AssemblyName>Leaf</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.3.9</Version><ApplicationIcon>leaf.ico</ApplicationIcon>
+    <Version>0.3.10</Version><ApplicationIcon>leaf.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003"/><PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902"/><ProjectReference Include="..\Leaf.Core\Leaf.Core.csproj"/></ItemGroup>
   <ItemGroup><Content Include="leaf.ico" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>

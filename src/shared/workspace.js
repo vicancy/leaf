@@ -16,9 +16,10 @@ import { attachSidebarResize } from './sidebar-resize.js';
 import { initializeReaderToolbar } from './reader-toolbar.js';
 import { readingPercent } from '../reading-layout.js';
 import { printPdf } from './pdf-print.js';
+import { pdfTitle } from './pdf-title.js';
 
 export async function mountWorkspace(adapter) {
-await adapter.init?.();
+if(await adapter.init?.()===false)return;
 const $=id=>document.getElementById(id);
 const state={...readViewPreferences(localStorage,matchMedia('(max-width:760px)').matches),view:'library',scope:'all',folder:'',shelf:'',status:'all',query:'',filters:[],book:null,busy:false,readerPanel:'pages',libraryScroll:0};
 if(adapter.developmentState?.library)Object.assign(state,adapter.developmentState.library);
@@ -240,7 +241,7 @@ $('folder-nav').addEventListener('contextmenu',event=>{
 $('clear-filters').onclick=()=>{if(emptyAction==='clear')clearFilters();else if(emptyAction==='browse')changeScope({});else openPicker();};
 $('app').addEventListener('click',async event=>{
   const target=event.target.closest('button');
-  if(!target){const row=event.target.closest('[data-book]');if(row)openBook(find(row.dataset.book));return;}
+  if(!target){const row=event.target.closest('[data-book]');if(row)openBook(find(row.dataset.book),{fromLibrary:true});return;}
   if(target.closest('#book-list')?.getAttribute('aria-busy')==='true')return;
   if(target.dataset.toggleFolder){
     const folder=target.dataset.toggleFolder,depth=Number(target.dataset.folderDepth),expanded=folderExpanded(folder,depth,state);
@@ -250,7 +251,7 @@ $('app').addEventListener('click',async event=>{
   }
   if(target.dataset.folderMenu){controls.open({anchor:target,folder:target.dataset.folderMenu});return;}
   if(target.dataset.restoreBook||target.dataset.restoreFolder){target.disabled=true;try{await discoveryAction(target.dataset.restoreBook?'restore-book':'restore-folder',target.dataset.restoreBook?{id:target.dataset.restoreBook}:{folder:target.dataset.restoreFolder});}catch(error){toast(error.message);target.disabled=false;}return;}
-  if(target.dataset.open)openBook(find(target.dataset.open));
+  if(target.dataset.open)openBook(find(target.dataset.open),{fromLibrary:true});
   else if(target.dataset.tags)controls.open({anchor:target,bookId:target.dataset.tags,panel:'tag'});
   else if(target.dataset.edit||target.dataset.bookShelf)controls.open({anchor:target,bookId:target.dataset.edit||target.dataset.bookShelf,panel:'shelf',bookActions:!!target.dataset.edit});
   else if(target.dataset.removeTag){try{await commit(setBookTag(adapter.library,target.dataset.tagBook,target.dataset.removeTag,false));const next=[...document.querySelectorAll('[data-tags]')].find(button=>button.dataset.tags===target.dataset.tagBook);(next||$('library-content')).focus({preventScroll:true});}catch(error){toast(error.message);}}
@@ -308,7 +309,7 @@ async function recycleBook(id){
     pageOffset=0;await refresh();toast('Moved to Recycle Bin.');
   }finally{state.busy=false;}
 }
-const controls=createLibraryControls({getLibrary:editableLibrary,commit,getFilters:()=>state.filters,setFilters:filters=>{pageOffset=0;state.filters=filters;renderBooks();},getSourceShelf:()=>state.shelf,onShelfCreated:id=>changeScope({shelf:id}),onDiscovery:adapter.discovery?discoveryAction:undefined,onRecycle:adapter.recycle?recycleBook:undefined});
+const controls=createLibraryControls({getLibrary:editableLibrary,commit,getFilters:()=>state.filters,setFilters:filters=>{pageOffset=0;state.filters=filters;renderBooks();},getSourceShelf:()=>state.shelf,onShelfCreated:id=>changeScope({shelf:id}),onDiscovery:adapter.discovery?discoveryAction:undefined,onRecycle:adapter.recycle?recycleBook:undefined,onOpenSaved:book=>openBook(book)});
 $('add-shelf').onclick=event=>controls.open({anchor:event.currentTarget,createShelf:true,panel:'shelf'});
 $('add-filter').onclick=event=>controls.open({anchor:event.currentTarget,filter:true});
 async function runReaderAction(action){
@@ -362,21 +363,27 @@ async function closeReaderSession(){
   state.book=null;sidebarRequest++;ideas.reset();bookmarks.reset();
   try{await reader?.close();}finally{await adapter.endReading?.();}
 }
-async function openBook(book) {
+async function openBook(book,{fromLibrary=false}={}) {
   if(bookmarks.saving||$('bookmark-dialog').open||!book)return;
+  if(adapter.openLibrary&&book!==adapter.initialBook)return adapter.openLibrary(book);
   return runReaderAction(async()=>{
     let switching=false;
     try {
       await reader?.sharedNotes?.flush();controls.close();
+      if(fromLibrary&&await adapter.openSource?.(book))return;
       if(state.view==='library')state.libraryScroll=$('library-content').scrollTop;$('loading-text').textContent='Opening '+book.title+'…';$('loading-overlay').hidden=false;
       await initReader();switching=true;await closeReaderSession();
       const bytes=await adapter.open(book);
       state.book=book;$('library-shell').hidden=true;$('reading-shell').hidden=false;
       ideas.reset();bookmarks.reset();clarity.setDocument(book.id);await reader.open(bytes,await adapter.draft?.(book.id)??[],book.page||1);if(reader.sharedNotes){reader.notesReadOnlyReason=reader.session?.notesReadOnlyReason||adapter.notesReadOnlyReason;reader.annotationsReadOnly=!!reader.notesReadOnlyReason;await reader.sharedNotes.load(book.id,reader.session?.revisionId||adapter.revisions.get(book.id).revisionId);}await bookmarks.load(book.id);
-      state.view='reader';book.lastOpened=Date.now();save();$('reader-title').textContent=book.title;document.title=book.title+' · Leaf';$('reader-title').title=book.filename;
+      const title=await pdfTitle(book,reader.pdf);
+      state.view='reader';book.lastOpened=Date.now();save();
+      $('reader-title').textContent=document.title=title;$('reader-title').title=book.filename;
+      adapter.setTabTitle?.(title);
       $('zoom-select').value=reader.reader.fit;$('export-pdf').disabled=reader.encrypted;if($('save-original'))$('save-original').disabled=reader.encrypted;setTool('select');$('document-scroll').focus({preventScroll:true});renderReaderSidebar();
       if(reader.encrypted)toast(reader.readOnlyReason||'Encrypted PDF · reading only in this preview.');
     } catch(error) {
+      if(adapter.fallbackToBrowser){await adapter.fallbackToBrowser();return;}
       if(switching){
         try{await closeReaderSession();}catch(cleanupError){error=new Error(error.message+' '+cleanupError.message);}
         state.view='library';clarity.setDocument(null);$('library-shell').hidden=false;$('reading-shell').hidden=true;
@@ -402,6 +409,7 @@ window.addEventListener('drop',async event=>{
 async function backToLibrary() {
   if(state.view!=='reader')return false;
   return runReaderAction(async()=>{
+    if(adapter.openLibrary){await adapter.openLibrary();return false;}
     sidebarRequest++;try{await adapter.endReading?.();}catch(error){toast(error.message);}controls.close();state.view='library';$('library-shell').hidden=false;$('reading-shell').hidden=true;setFocus(false);closeReaderMenu();document.title='Leaf · Your reading space';refresh();$('library-content').scrollTop=state.libraryScroll;$('library-content').focus({preventScroll:true});return true;
   });
 }
@@ -510,7 +518,12 @@ document.addEventListener('keydown',async event=>{
 });
 if($('host-settings'))$('host-settings').onclick=()=>adapter.settings?.().catch(error=>toast(error.message));
 if($('find-duplicates'))$('find-duplicates').onclick=()=>adapter.cleanup().catch(error=>toast(error.message));
-if(adapter.sourceUrl){const fallback=document.createElement('button');fallback.className='quiet-button';fallback.textContent='Open in browser';fallback.onclick=()=>adapter.openInBrowser().catch(error=>toast(error.message));document.querySelector('.sidebar-foot').append(fallback);}
+if(adapter.sourceUrl){
+  const fallback=document.createElement('button');fallback.textContent='Open in browser';
+  fallback.onclick=()=>{closeReaderMenu();adapter.openInBrowser().catch(error=>toast(error.message));};
+  if(adapter.openLibrary)document.querySelector('#reading-options .menu-content').append(fallback);
+  else{fallback.className='quiet-button';document.querySelector('.sidebar-foot').append(fallback);}
+}
 if($('save-original'))$('save-original').onclick=()=>savePdf(false);
 adapter.onChange=()=>refresh();
 adapter.onStatus=message=>{const status=$('host-status');if(status){status.textContent=message==='Fast indexing needs Windows permission. Existing books are available; directory scanning is disabled.'?'Index updates need permission.':message;status.title=message;}};

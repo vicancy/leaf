@@ -73,6 +73,31 @@ test('source links open the requested PDF while the shared-library preference re
   expect(result).toMatchObject({kind:'BrowserAdapter',source,book:'report.pdf',bytes,mode:'shared'});expect(result.error).toBeUndefined();
 });
 
+test('a stream reuses a previously redirected PDF and its notes without refetching the URL',async({page})=>{
+  const bytes=await pdf(1,'Original');
+  await page.goto('https://leaf.test/fixture.html?stream');
+  const result=await page.evaluate(async bytes=>{
+    const {BrowserAdapter}=await import('/shared/browser-library.js');
+    const old=new BrowserAdapter(),source='https://source.test/uuid.pdf?signature=a%2Bb';
+    const file=new File([new Uint8Array(bytes)],'uuid.pdf',{type:'application/pdf'});
+    const book=await old.import(file,source);
+    old.saveDraft(book.id,[{id:'note'}]);
+    localStorage.setItem('leaf-library-mode','shared');
+    const streamUrl=URL.createObjectURL(file);
+    window.chrome={
+      storage:{local:{get:async()=>({autoOpenWeb:true})}},permissions:{contains:async()=>true},
+      declarativeNetRequest:{getSessionRules:async()=>[]},
+      mimeHandler:{getStreamInfo:async()=>({tabId:4,originalUrl:source,streamUrl,responseHeaders:{'content-disposition':'inline; filename="Report.pdf"'}})},
+    };
+    const requests=[],fetchStream=window.fetch;
+    window.fetch=(url,...args)=>{requests.push(url);return fetchStream(url,...args);};
+    const {Adapter}=await import('/extension/adapter.js'),adapter=new Adapter();await adapter.init();
+    URL.revokeObjectURL(streamUrl);
+    return {oneRequest:requests.length===1&&requests[0]===streamUrl,book:adapter.initialBook.title,count:adapter.library.books.length,draft:adapter.draft(adapter.initialBook.id)};
+  },bytes);
+  expect(result).toEqual({oneRequest:true,book:'Report',count:1,draft:[{id:'note'}]});
+});
+
 test('desktop and extension identities survive a new page session and stay scoped to the library',async({page})=>{
   await page.goto('https://leaf.test/fixture.html');
   const result=await page.evaluate(async()=>{

@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>leaf</ToolCommandName>
     <PackageId>Leaf.Reader</PackageId>
-    <Version>0.3.9</Version>
+    <Version>0.3.10</Version>
     <Authors>Leaf</Authors>
     <Description>Leaf PDF library and reader for Windows x64, with continuous annotations and virtual shelves.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>

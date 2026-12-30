@@ -6,7 +6,7 @@ export class NativeBridge {
       this.port=this.runtime.connect({name:'leaf-shared'});
       this.port.onMessage.addListener(message=>void this.receive(message));
       this.port.onDisconnect.addListener(()=>{this.port=null;this.welcome=null;for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(Object.assign(new Error('Shared library disconnected. Your unsaved input is kept.'),{code:'Disconnected'}));}this.pending.clear();this.onEvent?.({event:'disconnected'});});
-      const welcome=await this.send('hello',{protocolMajor:1,binaryVersion:'0.3.9',profile:'Shared',profiles:['NotesExport','NotesWriteback'],libraryId:this.storage.getItem('leaf-shared-library')});
+      const welcome=await this.send('hello',{protocolMajor:1,binaryVersion:'0.3.10',profile:'Shared',profiles:['NotesExport','NotesWriteback'],libraryId:this.storage.getItem('leaf-shared-library')});
       if(welcome.schema!==8||!['NotesExport','NotesWriteback'].includes(welcome.profile))throw new Error('This library requires a compatible Leaf update.');
       this.storage.setItem('leaf-shared-library',welcome.libraryId);this.welcome=welcome;return welcome;
     })();

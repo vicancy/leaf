@@ -27,7 +27,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message.hold){
     globalThis.heldPort=chrome.runtime.connectNative(${JSON.stringify(hostName)});
     heldPort.onMessage.addListener(value=>{if(value.id==='held'){heldPort.postMessage({id:'held-stream',method:'probe.stream',payload:{}});}if(value.id==='held-stream')respond({held:true});});
-    heldPort.postMessage({id:'held',method:'hello',payload:{protocolMajor:1,protocolMinor:0,schemaGeneration:8,libraryId:'probe-library',clientId:'held-worker',binaryVersion:'0.3.9'}});return true;
+    heldPort.postMessage({id:'held',method:'hello',payload:{protocolMajor:1,protocolMinor:0,schemaGeneration:8,libraryId:'probe-library',clientId:'held-worker',binaryVersion:'0.3.10'}});return true;
   }
   if(!message.run)return;
   (async()=>{
@@ -38,7 +38,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     const read=()=>queue.length?Promise.resolve(queue.shift()):failure?Promise.reject(new Error(failure)):new Promise((resolve,reject)=>waiting.push({resolve,reject}));
     const send=(id,method,payload)=>port.postMessage({id,method,payload});
     try{
-      send('h','hello',{protocolMajor:1,protocolMinor:0,schemaGeneration:8,libraryId:'probe-library',clientId:'real-worker',binaryVersion:'0.3.9'});
+      send('h','hello',{protocolMajor:1,protocolMinor:0,schemaGeneration:8,libraryId:'probe-library',clientId:'real-worker',binaryVersion:'0.3.10'});
       const hello=await read();if(hello.payload.libraryId!=='probe-library')throw new Error(JSON.stringify(hello));
       send('denied','library.discovery',{});const denied=await read();if(denied.payload.code!=='Forbidden')throw new Error('Legacy write accepted');
       send('start','probe.stream',{});await read();

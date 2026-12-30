@@ -17,7 +17,7 @@ export function popoverPosition(anchor,width,height,viewportWidth,viewportHeight
 
 // One anchored editor is shared by book rows, reader tools and filter chips.
 // It stays outside the book list so immediate saves can safely refresh results.
-export function createLibraryControls({getLibrary,commit,getFilters,setFilters,getSourceShelf,onShelfCreated,onDiscovery,onRecycle}) {
+export function createLibraryControls({getLibrary,commit,getFilters,setFilters,getSourceShelf,onShelfCreated,onDiscovery,onRecycle,onOpenSaved}) {
   let root=null,options=null,query='',panel='tag',shelfMode='add',editing='',confirmDelete=false,lastRect;
   const library=()=>getLibrary();
   const book=()=>library().books.find(book=>book.id===options?.bookId);
@@ -106,7 +106,8 @@ export function createLibraryControls({getLibrary,commit,getFilters,setFilters,g
     const tabs=options.createShelf?[]:options.filter?[['tag','Tags'],['shelf','Shelves'],['status','Status']]:[['tag','Tags'],['shelf','Shelves']];
     const content=options.folder?`<div class="picker-heading"><strong>Folder</strong>${smallButton('close','','Close','close')}</div><p class="folder-menu-path">${esc(options.folder)}</p><button class="picker-create" ${action('ignore-folder')}>${icon('minus')}Ignore folder</button><p class="folder-menu-hint">Ignore only the PDFs currently in this folder and its subfolders. Future PDFs will still appear. Restore ignored PDFs from Ignored.</p>`:editing?editTagContent():`<div class="picker-heading">${options.createShelf?'<strong>New shelf</strong>':`<div class="picker-tabs" role="group" aria-label="${options.filter?'Filter by':'Book details'}">${tabs.map(([id,label])=>`<button ${action('panel',id)} aria-pressed="${panel===id}" data-focus="panel-${id}">${label}</button>`).join('')}</div>`}${smallButton('close','','Close','close')}</div>${panel==='shelf'&&!options.filter&&!options.createShelf?`<div class="shelf-mode" role="group" aria-label="Shelf action"><button ${action('mode','move')} aria-pressed="${shelfMode==='move'}" data-focus="mode-move">${options.fromShelf?'Move from shelf':'Replace shelves'}</button><button ${action('mode','add')} aria-pressed="${shelfMode==='add'}" data-focus="mode-add">Add / remove</button></div>${shelfMode==='move'?`<p class="shelf-action-hint">${options.fromShelf?`Move out of “${esc(library().shelves.find(shelf=>shelf.id===options.fromShelf)?.name||'this shelf')}” into the selected shelf. Other shelves are kept.`:`Replace current shelves${book()?.shelves.length?': '+book().shelves.map(id=>esc(library().shelves.find(shelf=>shelf.id===id)?.name||id)).join(', '):''} with the selected shelf.`}</p>`:''}`:''}${panel==='status'?'':`<label class="picker-search">${icon('search')}<input data-search data-focus="search" aria-label="${options.createShelf?'Shelf name':'Find or create '+(panel==='tag'?'tag':'shelf')}" placeholder="${options.createShelf?'Shelf name':'Find or create…'}" value="${esc(query)}" autocomplete="off" maxlength="120"></label>`}${options.createShelf?`<button class="picker-create" ${action('create')} data-focus="create">${icon('plus')}Create shelf</button>`:choices()}${options.bookId?`<div class="picker-book-state"><button ${action('finished')} role="checkbox" aria-checked="${!!book()?.finished}" data-focus="finished"><span class="picker-check">${book()?.finished?icon('check'):''}</span>Finished reading</button>${onDiscovery?`<button ${action(book()?.ignored?'restore-book':'ignore-book')} data-focus="ignore-book">${icon(book()?.ignored?'plus':'minus')}${book()?.ignored?'Restore to library':'Ignore PDF'}</button>`:''}</div>`:''}`;
     const recycle=options.bookActions&&onRecycle&&book()?`<button class="picker-create danger-text" ${action('recycle-book')} data-focus="recycle-book" title="Move ${esc(book().filename||book().title)} to the Windows Recycle Bin">${icon('trash')}Move to Recycle Bin</button>`:'';
-    root.innerHTML=content+recycle+'<p class="picker-error" role="alert" hidden></p>';
+    const saved=options.bookActions&&onOpenSaved&&book()?.sourceUrl?`<button class="picker-create" ${action('open-saved')}>${icon('book')}Open saved copy</button>`:'';
+    root.innerHTML=content+saved+recycle+'<p class="picker-error" role="alert" hidden></p>';
     if(editing&&pendingName!==undefined)root.querySelector('#tag-name').value=pendingName;
     const list=root.querySelector('.picker-choices');if(list)list.scrollTop=scroll;
     position();
@@ -118,6 +119,7 @@ export function createLibraryControls({getLibrary,commit,getFilters,setFilters,g
     const {action:command,id}=target.dataset;
     try {
       if(command==='close')close(true);
+      else if(command==='open-saved'){const saved=book();close();await onOpenSaved(saved);}
       else if(command==='panel'){panel=id;query='';render();root.querySelector('[data-search]')?.focus();}
       else if(command==='mode'){shelfMode=id;render();}
       else if(command==='choose')await choose(id);

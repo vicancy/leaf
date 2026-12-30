@@ -193,8 +193,53 @@ test('export locks before note saving and releases the action after success or f
   await page.locator('#export-pdf').click();await expect.poll(()=>downloads.length).toBe(2);
 });
 
+test('dashboard title and row open the original PDF address; saved copy and opt-out stay local',async({page})=>{
+  const url='https://reports.test/lesson.pdf?key=a%2Bb%3D&lang=zh#page=1';
+  await page.evaluate(async({bytes,url})=>{
+    const {BrowserAdapter}=await import('/shared/browser-library.js');
+    const adapter=new BrowserAdapter();
+    const book=await adapter.import(new File([new Uint8Array(bytes)],'lesson.pdf'),url);
+    await adapter.progress({...book,page:2,pages:2,lastOpened:Date.now()});
+  },{bytes:Array.from(source),url});
+  await page.reload();
+  await page.evaluate(()=>{
+    window.opened=[];window.websitePDFs=true;
+    window.chrome={
+      mimeHandler:{getMimeHandlerOptions:async()=>({enabled:true})},
+      storage:{local:{get:async()=>({autoOpenWeb:window.websitePDFs})}},
+      permissions:{contains:async()=>true},
+      tabs:{create:async({url})=>window.opened.push(url)},
+    };
+  });
+  await page.locator('[data-open]').click();
+  await expect.poll(()=>page.evaluate(()=>window.opened)).toEqual([url]);
+  await page.locator('.book-progress').click();
+  await expect.poll(()=>page.evaluate(()=>window.opened)).toEqual([url,url]);
+  await expect(page.locator('#library-shell')).toBeVisible();
+  await page.locator('[data-edit]').click();
+  await page.getByRole('button',{name:'Open saved copy'}).click();
+  await expect(page.locator('#reader-title')).toHaveText('lesson');
+  await expect(page.locator('#page-number')).toHaveValue('2');
+  await page.locator('#back-library').click();
+  await page.evaluate(()=>{window.websitePDFs=false;});
+  await page.locator('[data-open]').click();
+  await expect(page.locator('#reading-shell')).toBeVisible();
+  expect(await page.evaluate(()=>window.opened)).toEqual([url,url]);
+});
+
+test('an opaque filename falls back to a heading, not a placeholder or the previous title',async({page})=>{
+  const pdf=await lib.PDFDocument.create();pdf.setTitle('Untitled');
+  pdf.addPage([400,500]).drawText('Math report',{x:25,y:438,size:22});
+  await open(page,await pdf.save(),'3cad1124-6f19-4e39-a196-0c5188b95652.pdf');
+  await expect(page).toHaveTitle('Math report');
+  await expect(page.locator('#reader-title')).toHaveText('Math report');
+  await page.locator('#back-library').click();await expect(page).toHaveTitle('Leaf · Your reading space');
+  await open(page,source,'学习笔记.pdf');await expect(page).toHaveTitle('学习笔记');
+});
+
 test('print outputs full mixed-size PDF pages and draft marks without the reading interface',async({page},testInfo)=>{
   const pdf=await lib.PDFDocument.create();
+  pdf.setTitle('数学课后报告');
   const sizes=[[400,500],[500,400],[595.28,841.89]];
   for(const [i,[width,height]] of sizes.entries()){
     const sheet=pdf.addPage(i===1?[height,width]:[width,height]);
@@ -202,6 +247,7 @@ test('print outputs full mixed-size PDF pages and draft marks without the readin
     sheet.drawText('Page '+(i+1),{x:36,y:60,size:20});
   }
   await open(page,await pdf.save());
+  await expect(page.locator('#reader-title')).toHaveText('数学课后报告');
   await page.locator('#reading-options summary').click();await page.locator('#toggle-page-mode').click();
   await page.evaluate(()=>{
     testReader.add({type:'ink',page:2,points:[[20,50],[100,50]],color:'#da1622',width:5});
@@ -212,6 +258,7 @@ test('print outputs full mixed-size PDF pages and draft marks without the readin
   await expect(page.locator('#print-pages')).toHaveValue('all');
   await page.locator('#print-dialog [type=submit]').click();
   await page.waitForFunction(()=>!!window.finishPrint);
+  await expect(page).toHaveTitle('数学课后报告');
   await expect(page.locator('#leaf-print-pages img')).toHaveCount(3);
   await expect(page.locator('#leaf-print-pages polyline')).toHaveAttribute('points','50,20 50,100');
   await expect(page.locator('#leaf-print-pages polygon')).toHaveCount(1);

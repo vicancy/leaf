@@ -1,6 +1,6 @@
 # Leaf · Windows PDF Library
 
-Current version: 0.3.9. WinUI 3 hosts the shared desktop and extension interface through WebView2. PDFium handles desktop rendering and annotations, and SQLite stores the library. GitHub Release / npm installation is supported alongside the local `dotnet tool` package. Existing library paths and original PDF locations stay unchanged.
+Current version: 0.3.10. WinUI 3 hosts the shared desktop and extension interface through WebView2. PDFium handles desktop rendering and annotations, and SQLite stores the library. GitHub Release / npm installation is supported alongside the local `dotnet tool` package. Existing library paths and original PDF locations stay unchanged.
 
 New libraries enable shared Notes by default. The desktop app and registered extensions connect to the same local service to share bookmarks, tags, shelves, reading positions, and annotations. Annotations are saved to the library and written back to PDFs automatically. Standalone browser libraries remain available. WebView2 uses the Windows Evergreen Runtime.
 
@@ -9,7 +9,7 @@ New libraries enable shared Notes by default. The desktop app and registered ext
 The recommended [GitHub / npm installation](../README.md#install-the-desktop-app-and-extension) does not require the .NET SDK. The following alternative uses the local .NET tool package and requires Windows 10/11 x64 and the .NET 10 SDK. Packages are currently supplied through a local NuGet source, not NuGet.org. From the repository root, run:
 
 ```powershell
-dotnet tool install --global Leaf.Reader --version 0.3.9 --configfile ./release/tools/NuGet.Config
+dotnet tool install --global Leaf.Reader --version 0.3.10 --configfile ./release/tools/NuGet.Config
 leaf
 ```
 
